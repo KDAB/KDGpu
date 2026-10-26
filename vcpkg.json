@@ -103,8 +103,16 @@
             "baseline": "908da3a305a0a8028d9602ab241b433652b3df69",
             "repository": "https://github.com/microsoft/vcpkg"
         },
-        "overlay-ports": [
-            "./ports"
+        "registries": [
+            {
+                "kind": "git",
+                "repository": "https://github.com/KDAB/vcpkg-registry",
+                "baseline": "56a1069549daac9315ba000ef7621d028d07e6c3",
+                "packages": [
+                    "imgui",
+                    "kdutils"
+                ]
+            }
         ]
     }
 }
