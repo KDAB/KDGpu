@@ -58,7 +58,9 @@ void SimpleExampleEngineLayer::update()
         resize();
         // Early return as we need to retry to retrieve the image index
         return;
-    } else if (result != AcquireImageResult::Success) {
+    }
+    const bool swapchainSuboptimal = result == AcquireImageResult::SubOptimal;
+    if (result != AcquireImageResult::Success && !swapchainSuboptimal) {
         // Something went wrong and we can't recover from it
         SPDLOG_LOGGER_TRACE(logger, "Failed to acquire SwapChain image with error {}", result);
         return;
