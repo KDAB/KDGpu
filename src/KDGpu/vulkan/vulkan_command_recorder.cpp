@@ -65,7 +65,7 @@ std::vector<VkImageCopy> buildRegions(const std::vector<KDGpu::TextureCopyRegion
             .dstSubresource = {
                 .aspectMask = textureAspectFlagsToVkImageAspectFlags(region.dstSubresource.aspectMask),
                 .mipLevel = region.dstSubresource.mipLevel,
-                .baseArrayLayer = region.srcSubresource.baseArrayLayer,
+                .baseArrayLayer = region.dstSubresource.baseArrayLayer,
                 .layerCount = region.dstSubresource.layerCount },
             .dstOffset = { .x = region.dstOffset.x, .y = region.dstOffset.y, .z = region.dstOffset.z },
             .extent = { .width = region.extent.width, .height = region.extent.height, .depth = region.extent.depth }
@@ -105,7 +105,7 @@ std::vector<VkImageBlit> buildRegions(const std::vector<KDGpu::TextureBlitRegion
             .dstSubresource = {
                     .aspectMask = textureAspectFlagsToVkImageAspectFlags(region.dstSubresource.aspectMask),
                     .mipLevel = region.dstSubresource.mipLevel,
-                    .baseArrayLayer = region.srcSubresource.baseArrayLayer,
+                    .baseArrayLayer = region.dstSubresource.baseArrayLayer,
                     .layerCount = region.dstSubresource.layerCount,
             },
             .dstOffsets = {
@@ -148,7 +148,7 @@ std::vector<VkImageResolve> buildResolveRegions(const std::vector<KDGpu::Texture
             .dstSubresource = {
                     .aspectMask = textureAspectFlagsToVkImageAspectFlags(region.dstSubresource.aspectMask),
                     .mipLevel = region.dstSubresource.mipLevel,
-                    .baseArrayLayer = region.srcSubresource.baseArrayLayer,
+                    .baseArrayLayer = region.dstSubresource.baseArrayLayer,
                     .layerCount = region.dstSubresource.layerCount,
             },
             .dstOffset = {
