@@ -415,4 +415,76 @@ TEST_SUITE("Buffer")
         // THEN
         CHECK(b.bufferDeviceAddress() != 0);
     }
+
+    TEST_CASE("Move while mapped")
+    {
+        // GIVEN
+        const BufferOptions bufferOptions = {
+            .size = 4 * sizeof(float),
+            .usage = BufferUsageFlagBits::VertexBufferBit,
+            .memoryUsage = MemoryUsage::CpuToGpu
+        };
+
+        const std::vector<float> vertexData = {
+            1.0f, -1.0f, 0.0f, 1.0f
+        };
+
+        SUBCASE("Move construction transfers the mapping")
+        {
+            // GIVEN
+            Buffer a = device.createBuffer(bufferOptions, vertexData.data());
+            void *mapped = a.map();
+            REQUIRE(mapped != nullptr);
+
+            {
+                // WHEN
+                Buffer b(std::move(a));
+
+                // THEN -> b owns the mapping, map() returns the existing pointer
+                CHECK(b.map() == mapped);
+                CHECK_FALSE(a.isValid());
+                CHECK(a.map() == nullptr); // a was invalided by the move
+                CHECK(reinterpret_cast<const float *>(b.map())[1] == vertexData[1]);
+
+                // THEN -> moved-from buffer can be unmapped and destroyed without crashing
+                a.unmap();
+            }
+        }
+
+        SUBCASE("Move assignment transfers the mapping")
+        {
+            // GIVEN
+            Buffer a = device.createBuffer(bufferOptions, vertexData.data());
+            Buffer b = device.createBuffer(bufferOptions, vertexData.data());
+            void *mappedA = a.map();
+            REQUIRE(mappedA != nullptr);
+            REQUIRE(b.map() != nullptr);
+
+            // WHEN -> b's previous mapping is released, a's mapping is transferred
+            b = std::move(a);
+
+            // THEN
+            CHECK(b.map() == mappedA);
+            CHECK_FALSE(a.isValid());
+            CHECK(a.map() == nullptr); // a was invalided by the move
+        }
+
+        SUBCASE("Mapped buffers survive vector reallocation")
+        {
+            // GIVEN
+            std::vector<Buffer> buffers;
+
+            // WHEN
+            for (size_t i = 0; i < 16; ++i) {
+                buffers.emplace_back(device.createBuffer(bufferOptions, vertexData.data()));
+                REQUIRE(buffers.back().map() != nullptr);
+            }
+
+            // THEN
+            for (Buffer &b : buffers)
+                CHECK(reinterpret_cast<const float *>(b.map())[3] == vertexData[3]);
+
+            // THEN -> Destroying the vector shouldn't crash
+        }
+    }
 }
