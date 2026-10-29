@@ -15,8 +15,12 @@
 #include <KDGpu/buffer.h>
 #include <KDGpu/texture_options.h>
 #include <KDGpu/texture.h>
+#include <KDGpu/queue.h>
 #include <KDGpu/vulkan/vulkan_graphics_api.h>
+#include <KDGpu/vulkan/vulkan_resource_manager.h>
 
+#include <algorithm>
+#include <cstring>
 #include <type_traits>
 
 #define DOCTEST_CONFIG_IMPLEMENT_WITH_MAIN
@@ -32,6 +36,58 @@ inline std::string assetPath()
 #else
     return "";
 #endif
+}
+
+std::vector<uint8_t> readbackTextureLayer(Device &device, Queue &queue, const Handle<Texture_t> &texture,
+                                          TextureLayout currentLayout, uint32_t layer, const Extent3D &extent)
+{
+    const DeviceSize byteSize = extent.width * extent.height * 4;
+    Buffer readbackBuffer = device.createBuffer(BufferOptions{
+            .size = byteSize,
+            .usage = BufferUsageFlagBits::TransferDstBit,
+            .memoryUsage = MemoryUsage::GpuToCpu,
+    });
+
+    CommandRecorder recorder = device.createCommandRecorder();
+    recorder.textureMemoryBarrier(TextureMemoryBarrierOptions{
+            .srcStages = PipelineStageFlagBit::AllCommandsBit,
+            .srcMask = AccessFlagBit::MemoryWriteBit,
+            .dstStages = PipelineStageFlagBit::TransferBit,
+            .dstMask = AccessFlagBit::TransferReadBit,
+            .oldLayout = currentLayout,
+            .newLayout = TextureLayout::TransferSrcOptimal,
+            .texture = texture,
+            .range = { .aspectMask = TextureAspectFlagBits::ColorBit, .baseArrayLayer = layer, .layerCount = 1 },
+    });
+    recorder.copyTextureToBuffer(TextureToBufferCopy{
+            .srcTexture = texture,
+            .srcTextureLayout = TextureLayout::TransferSrcOptimal,
+            .dstBuffer = readbackBuffer,
+            .regions = { BufferTextureCopyRegion{
+                    .textureSubResource = { .aspectMask = TextureAspectFlagBits::ColorBit, .baseArrayLayer = layer },
+                    .textureExtent = extent,
+            } },
+    });
+    recorder.bufferMemoryBarrier(BufferMemoryBarrierOptions{
+            .srcStages = PipelineStageFlagBit::TransferBit,
+            .srcMask = AccessFlagBit::TransferWriteBit,
+            .dstStages = PipelineStageFlagBit::HostBit,
+            .dstMask = AccessFlagBit::HostReadBit,
+            .buffer = readbackBuffer,
+    });
+    CommandBuffer commandBuffer = recorder.finish();
+    queue.submit({ .commandBuffers = { commandBuffer } });
+    queue.waitUntilIdle();
+
+    std::vector<uint8_t> data(byteSize);
+    std::memcpy(data.data(), readbackBuffer.map(), byteSize);
+    readbackBuffer.unmap();
+    return data;
+}
+
+bool allBytesEqual(const std::vector<uint8_t> &data, uint8_t value)
+{
+    return std::ranges::all_of(data, [value](uint8_t v) { return v == value; });
 }
 } // namespace
 
@@ -1025,4 +1081,155 @@ TEST_CASE("CommandRecorder")
 
         // THEN -> No Validation Error and Doesn't crash
     }
+
+    SUBCASE("Texture copies target the requested destination array layer")
+    {
+        // GIVEN
+        constexpr Extent3D extent{ 4, 4, 1 };
+        const TextureOptions arrayTextureOptions = {
+            .type = TextureType::TextureType2D,
+            .format = Format::R8G8B8A8_UNORM,
+            .extent = extent,
+            .mipLevels = 1,
+            .arrayLayers = 2,
+            .usage = TextureUsageFlagBits::TransferSrcBit | TextureUsageFlagBits::TransferDstBit,
+            .memoryUsage = MemoryUsage::GpuOnly,
+        };
+
+        // Destination with both layers cleared to 0
+        Texture dst = device.createTexture(arrayTextureOptions);
+        const std::vector<uint8_t> zeros(2 * extent.width * extent.height * 4, 0);
+        graphicsQueue.waitForUploadTextureData(WaitForTextureUploadOptions{
+                .destinationTexture = dst,
+                .dstStages = PipelineStageFlagBit::TransferBit,
+                .dstMask = AccessFlagBit::TransferWriteBit,
+                .data = zeros.data(),
+                .byteSize = zeros.size(),
+                .oldLayout = TextureLayout::Undefined,
+                .newLayout = TextureLayout::TransferDstOptimal,
+                .regions = { { .textureSubResource = { .aspectMask = TextureAspectFlagBits::ColorBit, .layerCount = 2 },
+                               .textureExtent = extent } },
+        });
+
+        const TextureSubresourceLayers srcLayer0{ .aspectMask = TextureAspectFlagBits::ColorBit, .baseArrayLayer = 0 };
+        const TextureSubresourceLayers dstLayer1{ .aspectMask = TextureAspectFlagBits::ColorBit, .baseArrayLayer = 1 };
+        CommandRecorder c = device.createCommandRecorder();
+
+        // THEN -> Layer 1 received the data and layer 0 was left untouched
+        auto submitAndCheckDestination = [&] {
+            CommandBuffer commandBuffer = c.finish();
+            graphicsQueue.submit(SubmitOptions{ .commandBuffers = { commandBuffer } });
+            graphicsQueue.waitUntilIdle();
+
+            CHECK(allBytesEqual(readbackTextureLayer(device, graphicsQueue, dst, TextureLayout::TransferDstOptimal, 1, extent), 0x11));
+            CHECK(allBytesEqual(readbackTextureLayer(device, graphicsQueue, dst, TextureLayout::TransferDstOptimal, 0, extent), 0x00));
+        };
+
+        SUBCASE("Copy")
+        {
+            // GIVEN -> Source layer 0 filled with 0x11
+            Texture src = device.createTexture(arrayTextureOptions);
+            const std::vector<uint8_t> data(extent.width * extent.height * 4, 0x11);
+            graphicsQueue.waitForUploadTextureData(WaitForTextureUploadOptions{
+                    .destinationTexture = src,
+                    .dstStages = PipelineStageFlagBit::TransferBit,
+                    .dstMask = AccessFlagBit::TransferReadBit,
+                    .data = data.data(),
+                    .byteSize = data.size(),
+                    .oldLayout = TextureLayout::Undefined,
+                    .newLayout = TextureLayout::TransferSrcOptimal,
+                    .regions = { { .textureSubResource = srcLayer0, .textureExtent = extent } },
+            });
+
+            // WHEN
+            c.copyTextureToTexture(TextureToTextureCopy{
+                    .srcTexture = src,
+                    .srcLayout = TextureLayout::TransferSrcOptimal,
+                    .dstTexture = dst,
+                    .dstLayout = TextureLayout::TransferDstOptimal,
+                    .regions = { { .srcSubresource = srcLayer0, .dstSubresource = dstLayer1, .extent = extent } },
+            });
+            submitAndCheckDestination();
+        }
+
+        SUBCASE("Blit")
+        {
+            // GIVEN -> Source layer 0 filled with 0x11
+            Texture src = device.createTexture(arrayTextureOptions);
+            const std::vector<uint8_t> data(extent.width * extent.height * 4, 0x11);
+            graphicsQueue.waitForUploadTextureData(WaitForTextureUploadOptions{
+                    .destinationTexture = src,
+                    .dstStages = PipelineStageFlagBit::TransferBit,
+                    .dstMask = AccessFlagBit::TransferReadBit,
+                    .data = data.data(),
+                    .byteSize = data.size(),
+                    .oldLayout = TextureLayout::Undefined,
+                    .newLayout = TextureLayout::TransferSrcOptimal,
+                    .regions = { { .textureSubResource = srcLayer0, .textureExtent = extent } },
+            });
+
+            // WHEN
+            c.blitTexture(TextureBlitOptions{
+                    .srcTexture = src,
+                    .srcLayout = TextureLayout::TransferSrcOptimal,
+                    .dstTexture = dst,
+                    .dstLayout = TextureLayout::TransferDstOptimal,
+                    .regions = { {
+                            .srcSubresource = srcLayer0,
+                            .srcExtent = extent,
+                            .dstSubresource = dstLayer1,
+                            .dstExtent = extent,
+                    } },
+                    .scalingFilter = FilterMode::Nearest,
+            });
+            submitAndCheckDestination();
+        }
+
+        SUBCASE("Resolve")
+        {
+            // GIVEN -> Multisampled source layer 0 cleared to 0x11
+            TextureOptions msaaOptions = arrayTextureOptions;
+            msaaOptions.samples = SampleCountFlagBits::Samples4Bit;
+            msaaOptions.usage = TextureUsageFlagBits::TransferSrcBit | TextureUsageFlagBits::TransferDstBit | TextureUsageFlagBits::ColorAttachmentBit;
+            Texture src = device.createTexture(msaaOptions);
+
+            const TextureSubresourceRange srcLayer0Range{ .aspectMask = TextureAspectFlagBits::ColorBit, .levelCount = 1, .baseArrayLayer = 0, .layerCount = 1 };
+            c.textureMemoryBarrier(TextureMemoryBarrierOptions{
+                    .srcStages = PipelineStageFlagBit::TopOfPipeBit,
+                    .dstStages = PipelineStageFlagBit::TransferBit,
+                    .dstMask = AccessFlagBit::TransferWriteBit,
+                    .oldLayout = TextureLayout::Undefined,
+                    .newLayout = TextureLayout::TransferDstOptimal,
+                    .texture = src,
+                    .range = srcLayer0Range,
+            });
+            c.clearColorTexture(ClearColorTexture{
+                    .texture = src,
+                    .layout = TextureLayout::TransferDstOptimal,
+                    .clearValue = { .float32 = { 0x11 / 255.0f, 0x11 / 255.0f, 0x11 / 255.0f, 0x11 / 255.0f } }, // UNORM clears take float values
+                    .ranges = { srcLayer0Range },
+            });
+            c.textureMemoryBarrier(TextureMemoryBarrierOptions{
+                    .srcStages = PipelineStageFlagBit::TransferBit,
+                    .srcMask = AccessFlagBit::TransferWriteBit,
+                    .dstStages = PipelineStageFlagBit::TransferBit,
+                    .dstMask = AccessFlagBit::TransferReadBit,
+                    .oldLayout = TextureLayout::TransferDstOptimal,
+                    .newLayout = TextureLayout::TransferSrcOptimal,
+                    .texture = src,
+                    .range = srcLayer0Range,
+            });
+
+            // WHEN
+            c.resolveTexture(TextureResolveOptions{
+                    .srcTexture = src,
+                    .srcLayout = TextureLayout::TransferSrcOptimal,
+                    .dstTexture = dst,
+                    .dstLayout = TextureLayout::TransferDstOptimal,
+                    .regions = { { .srcSubresource = srcLayer0, .dstSubresource = dstLayer1, .extent = extent } },
+            });
+            submitAndCheckDestination();
+        }
+    }
+
 }

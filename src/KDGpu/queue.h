@@ -137,6 +137,7 @@ struct BufferUploadOptions {
 struct WaitForTextureUploadOptions {
     Handle<Texture_t> destinationTexture;
     PipelineStageFlags dstStages = PipelineStageFlagBit::AllGraphicsBit;
+    AccessFlags dstMask = AccessFlagBit::InputAttachmentReadBit | AccessFlagBit::ShaderReadBit;
     const void *data{ nullptr };
     DeviceSize byteSize{ 0 };
     TextureLayout oldLayout{ TextureLayout::Undefined };

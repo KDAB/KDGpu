@@ -14,7 +14,7 @@
 #include <KDGpu/command_recorder.h>
 #include <KDGpu/api/graphics_api_impl.h>
 
-#include <numeric>
+#include <limits>
 #include <algorithm>
 
 namespace KDGpu {
@@ -116,6 +116,18 @@ void Queue::waitForUploadBufferData(const WaitForBufferUploadOptions &options)
         .dstOffset = options.dstOffset,
         .byteSize = options.byteSize
     };
+
+    // Barrier to make sure any prior GPU work reading the destination buffer is done before the transfer writes to it
+    commandRecorder.bufferMemoryBarrier(BufferMemoryBarrierOptions{
+            .srcStages = PipelineStageFlags(PipelineStageFlagBit::AllCommandsBit),
+            .srcMask = AccessFlags(AccessFlagBit::MemoryWriteBit), // a read has no effect in a src mask
+            .dstStages = PipelineStageFlags(PipelineStageFlagBit::TransferBit),
+            .dstMask = AccessFlags(AccessFlagBit::TransferWriteBit),
+            .buffer = options.destinationBuffer,
+            .offset = options.dstOffset,
+            .size = options.byteSize,
+    });
+
     commandRecorder.copyBuffer(copyCmd);
     auto commandBuffer = commandRecorder.finish();
 
@@ -146,6 +158,18 @@ UploadStagingBuffer Queue::uploadBufferData(const BufferUploadOptions &options)
         .dstOffset = options.dstOffset,
         .byteSize = options.byteSize
     };
+
+    // Barrier to make sure any prior GPU work reading the destination buffer is done before the transfer writes to it
+    commandRecorder.bufferMemoryBarrier(BufferMemoryBarrierOptions{
+            .srcStages = PipelineStageFlags(PipelineStageFlagBit::AllCommandsBit),
+            .srcMask = AccessFlags(AccessFlagBit::MemoryWriteBit), // a read has no effect in a src mask
+            .dstStages = PipelineStageFlags(PipelineStageFlagBit::TransferBit),
+            .dstMask = AccessFlags(AccessFlagBit::TransferWriteBit),
+            .buffer = options.destinationBuffer,
+            .offset = options.dstOffset,
+            .size = options.byteSize,
+    });
+
     commandRecorder.copyBuffer(copyCmd);
 
     // Insert a buffer barrier
@@ -178,21 +202,53 @@ UploadStagingBuffer Queue::uploadBufferData(const BufferUploadOptions &options)
 
 namespace {
 
-TextureSubresourceRange createRangeFromRegions(const std::vector<BufferTextureCopyRegion> regions)
+// Compute the smallest subresource range covering all the mip levels and array layers touched by the regions
+// Note that if you pass regions for say mip 0 and mip 2, mip 1 would be implicitly included as part of the range
+TextureSubresourceRange createRangeFromRegions(const std::vector<BufferTextureCopyRegion> &regions)
 {
-    const auto maxMipLayerPair = std::accumulate(
-            regions.begin(), regions.end(), std::make_pair(0U, 0U),
-            [](std::pair<uint32_t, uint32_t> acc, const BufferTextureCopyRegion &region) {
-                return std::make_pair(std::max(acc.first, region.textureSubResource.mipLevel),
-                                      std::max(acc.second, region.textureSubResource.baseArrayLayer));
-            });
+    if (regions.empty())
+        return TextureSubresourceRange{
+            .aspectMask = TextureAspectFlagBits::ColorBit,
+            .levelCount = 1,
+            .layerCount = 1,
+        };
+
+    TextureAspectFlags aspectMask{ TextureAspectFlagBits::None };
+    uint32_t baseMipLevel = std::numeric_limits<uint32_t>::max();
+    uint32_t mipLevelEnd = 0;
+    uint32_t baseArrayLayer = std::numeric_limits<uint32_t>::max();
+    uint32_t arrayLayerEnd = 0;
+    bool usesRemainingArrayLayers = false;
+
+    for (const BufferTextureCopyRegion &region : regions) {
+        const TextureSubresourceLayers &layers = region.textureSubResource;
+        aspectMask |= layers.aspectMask;
+
+        // Mip Levels range
+        baseMipLevel = std::min(baseMipLevel, layers.mipLevel);
+        mipLevelEnd = std::max(mipLevelEnd, layers.mipLevel + 1);
+
+        // Array layer range
+        baseArrayLayer = std::min(baseArrayLayer, layers.baseArrayLayer);
+
+        // Early skip if a layer has already set that range will cover all remaining layers
+        if (usesRemainingArrayLayers)
+            continue;
+
+        if (layers.layerCount == KDGpu::remainingArrayLayers)
+            usesRemainingArrayLayers = true;
+        else
+            arrayLayerEnd = std::max(arrayLayerEnd, layers.baseArrayLayer + layers.layerCount);
+    }
 
     return TextureSubresourceRange{
-        .aspectMask = TextureAspectFlags(regions.empty() ? TextureAspectFlagBits::ColorBit : regions.front().textureSubResource.aspectMask),
-        .levelCount = maxMipLayerPair.first + 1,
-        .layerCount = maxMipLayerPair.second + 1
+        .aspectMask = aspectMask,
+        .baseMipLevel = baseMipLevel,
+        .levelCount = mipLevelEnd - baseMipLevel,
+        .baseArrayLayer = baseArrayLayer,
+        .layerCount = usesRemainingArrayLayers ? KDGpu::remainingArrayLayers : arrayLayerEnd - baseArrayLayer,
     };
-};
+}
 
 } // namespace
 
@@ -216,7 +272,8 @@ void Queue::waitForUploadTextureData(const WaitForTextureUploadOptions &options)
 
     // We first need to transition the texture into the TextureLayout::TransferDstOptimal layout
     const TextureMemoryBarrierOptions toTransferDstOptimal = {
-        .srcStages = PipelineStageFlags(PipelineStageFlagBit::TopOfPipeBit),
+        .srcStages = PipelineStageFlags(PipelineStageFlagBit::AllCommandsBit),
+        .srcMask = AccessFlags(AccessFlagBit::MemoryWriteBit),
         .dstStages = PipelineStageFlags(PipelineStageFlagBit::TransferBit),
         .dstMask = AccessFlags(AccessFlagBit::TransferWriteBit),
         .oldLayout = options.oldLayout,
@@ -242,7 +299,7 @@ void Queue::waitForUploadTextureData(const WaitForTextureUploadOptions &options)
         .srcStages = PipelineStageFlags(PipelineStageFlagBit::TransferBit),
         .srcMask = AccessFlags(AccessFlagBit::TransferWriteBit),
         .dstStages = options.dstStages,
-        .dstMask = AccessFlags(AccessFlagBit::InputAttachmentReadBit | AccessFlagBit::ShaderReadBit),
+        .dstMask = options.dstMask,
         .oldLayout = TextureLayout::TransferDstOptimal,
         .newLayout = options.newLayout,
         .texture = options.destinationTexture,
@@ -277,7 +334,8 @@ UploadStagingBuffer Queue::uploadTextureData(const TextureUploadOptions &options
 
     // We first need to transition the texture into the TextureLayout::TransferDstOptimal layout
     const TextureMemoryBarrierOptions toTransferDstOptimal = {
-        .srcStages = PipelineStageFlags(PipelineStageFlagBit::TopOfPipeBit),
+        .srcStages = PipelineStageFlags(PipelineStageFlagBit::AllCommandsBit),
+        .srcMask = AccessFlags(AccessFlagBit::MemoryWriteBit),
         .dstStages = PipelineStageFlags(PipelineStageFlagBit::TransferBit),
         .dstMask = AccessFlags(AccessFlagBit::TransferWriteBit),
         .oldLayout = options.oldLayout,
