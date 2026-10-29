@@ -17,6 +17,7 @@
 #include <KDGpu/texture.h>
 #include <KDGpu/queue.h>
 #include <KDGpu/vulkan/vulkan_graphics_api.h>
+#include <KDGpu/vulkan/vulkan_handle_validation.h>
 #include <KDGpu/vulkan/vulkan_resource_manager.h>
 
 #include <algorithm>
@@ -1232,4 +1233,39 @@ TEST_CASE("CommandRecorder")
         }
     }
 
+#if defined(KDGPU_HANDLE_VALIDATION)
+    SUBCASE("Commands referencing destroyed resources are skipped")
+    {
+        // GIVEN
+        const BufferOptions bufferOptions = {
+            .size = 16,
+            .usage = BufferUsageFlagBits::TransferSrcBit | BufferUsageFlagBits::TransferDstBit,
+            .memoryUsage = MemoryUsage::GpuOnly
+        };
+        Buffer validBuffer = device.createBuffer(bufferOptions);
+        Handle<Buffer_t> staleBufferHandle;
+        {
+            Buffer destroyedBuffer = device.createBuffer(bufferOptions);
+            staleBufferHandle = destroyedBuffer.handle();
+        }
+        REQUIRE(staleBufferHandle.isValid());
+        REQUIRE(api->resourceManager()->getBuffer(staleBufferHandle) == nullptr);
+
+        CommandRecorder c = device.createCommandRecorder();
+
+        // WHEN
+        c.copyBuffer(BufferCopy{ .src = staleBufferHandle, .dst = validBuffer, .byteSize = 16 });
+        c.copyBuffer(BufferCopy{ .src = validBuffer, .dst = staleBufferHandle, .byteSize = 16 });
+        c.bufferMemoryBarrier(BufferMemoryBarrierOptions{
+                .srcStages = PipelineStageFlagBit::TransferBit,
+                .srcMask = AccessFlagBit::TransferWriteBit,
+                .dstStages = PipelineStageFlagBit::TransferBit,
+                .dstMask = AccessFlagBit::TransferReadBit,
+                .buffer = staleBufferHandle,
+        });
+        auto commandBuffer = c.finish();
+
+        // THEN -> Doesn't crash
+    }
+#endif
 }

@@ -13,6 +13,7 @@
 #include <KDGpu/vulkan/vulkan_enums.h>
 #include <KDGpu/vulkan/vulkan_graphics_pipeline.h>
 #include <KDGpu/vulkan/vulkan_resource_manager.h>
+#include <KDGpu/vulkan/vulkan_handle_validation.h>
 
 #include <array>
 #include <cassert>
@@ -34,6 +35,7 @@ void VulkanRenderPassCommandRecorderBase::setPipeline(const Handle<GraphicsPipel
 {
     pipeline = _pipeline;
     VulkanGraphicsPipeline *vulkanGraphicsPipeline = vulkanResourceManager->getGraphicsPipeline(pipeline);
+    KDGPU_VALIDATE_RESOURCE(vulkanGraphicsPipeline);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, vulkanGraphicsPipeline->pipeline);
 
     if (!firstPipelineWasSet) {
@@ -56,6 +58,7 @@ void VulkanRenderPassCommandRecorderBase::setPipeline(const Handle<GraphicsPipel
 void VulkanRenderPassCommandRecorderBase::setVertexBuffer(uint32_t index, const Handle<Buffer_t> &buffer, DeviceSize offset) const
 {
     VulkanBuffer *vulkanBuffer = vulkanResourceManager->getBuffer(buffer);
+    KDGPU_VALIDATE_RESOURCE(vulkanBuffer);
     const std::array<VkBuffer, 1> buffers = { vulkanBuffer->buffer };
     const std::array<VkDeviceSize, 1> offsets = { offset };
 
@@ -65,6 +68,7 @@ void VulkanRenderPassCommandRecorderBase::setVertexBuffer(uint32_t index, const 
 void VulkanRenderPassCommandRecorderBase::setIndexBuffer(const Handle<Buffer_t> &buffer, DeviceSize offset, IndexType indexType) const
 {
     VulkanBuffer *vulkanBuffer = vulkanResourceManager->getBuffer(buffer);
+    KDGPU_VALIDATE_RESOURCE(vulkanBuffer);
     vkCmdBindIndexBuffer(commandBuffer, vulkanBuffer->buffer, offset, indexTypeToVkIndexType(indexType));
 }
 
@@ -73,6 +77,7 @@ void VulkanRenderPassCommandRecorderBase::setBindGroup(uint32_t group, const Han
                                                        std::span<const uint32_t> dynamicBufferOffsets) const
 {
     VulkanBindGroup *bindGroup = vulkanResourceManager->getBindGroup(bindGroupH);
+    KDGPU_VALIDATE_RESOURCE(bindGroup);
     VkDescriptorSet set = bindGroup->descriptorSet;
 
     // Use the pipeline layout provided, otherwise fallback to the one from the currently
@@ -162,6 +167,7 @@ void VulkanRenderPassCommandRecorderBase::drawIndexed(std::span<const DrawIndexe
 void VulkanRenderPassCommandRecorderBase::drawIndirect(const DrawIndirectCommand &drawCommand) const
 {
     VulkanBuffer *vulkanBuffer = vulkanResourceManager->getBuffer(drawCommand.buffer);
+    KDGPU_VALIDATE_RESOURCE(vulkanBuffer);
     vkCmdDrawIndirect(commandBuffer,
                       vulkanBuffer->buffer,
                       drawCommand.offset,
@@ -178,6 +184,7 @@ void VulkanRenderPassCommandRecorderBase::drawIndirect(std::span<const DrawIndir
 void VulkanRenderPassCommandRecorderBase::drawIndexedIndirect(const DrawIndexedIndirectCommand &drawCommand) const
 {
     VulkanBuffer *vulkanBuffer = vulkanResourceManager->getBuffer(drawCommand.buffer);
+    KDGPU_VALIDATE_RESOURCE(vulkanBuffer);
     vkCmdDrawIndexedIndirect(commandBuffer,
                              vulkanBuffer->buffer,
                              drawCommand.offset,
@@ -218,6 +225,7 @@ void VulkanRenderPassCommandRecorderBase::drawMeshTasksIndirect(const DrawMeshIn
     VulkanDevice *device = vulkanResourceManager->getDevice(deviceHandle);
     if (device->vkCmdDrawMeshTasksIndirectEXT) {
         VulkanBuffer *vulkanBuffer = vulkanResourceManager->getBuffer(drawCommand.buffer);
+        KDGPU_VALIDATE_RESOURCE(vulkanBuffer);
         device->vkCmdDrawMeshTasksIndirectEXT(commandBuffer,
                                               vulkanBuffer->buffer,
                                               drawCommand.offset,
@@ -247,6 +255,7 @@ void VulkanRenderPassCommandRecorderBase::pushConstant(const PushConstantRange &
             vkPipelineLayout = vulkanPipelineLayout->pipelineLayout;
     } else if (pipeline.isValid()) {
         VulkanGraphicsPipeline *vulkanPipeline = vulkanResourceManager->getGraphicsPipeline(pipeline);
+        KDGPU_VALIDATE_RESOURCE(vulkanPipeline);
         VulkanPipelineLayout *vulkanPipelineLayout = vulkanResourceManager->getPipelineLayout(vulkanPipeline->pipelineLayoutHandle);
         if (vulkanPipelineLayout)
             vkPipelineLayout = vulkanPipelineLayout->pipelineLayout;
@@ -276,6 +285,7 @@ void VulkanRenderPassCommandRecorderBase::pushBindGroup(uint32_t group,
                 vkPipelineLayout = vulkanPipelineLayout->pipelineLayout;
         } else if (pipeline.isValid()) {
             VulkanGraphicsPipeline *vulkanPipeline = vulkanResourceManager->getGraphicsPipeline(pipeline);
+            KDGPU_VALIDATE_RESOURCE(vulkanPipeline);
             VulkanPipelineLayout *vulkanPipelineLayout = vulkanResourceManager->getPipelineLayout(vulkanPipeline->pipelineLayoutHandle);
             if (vulkanPipelineLayout)
                 vkPipelineLayout = vulkanPipelineLayout->pipelineLayout;

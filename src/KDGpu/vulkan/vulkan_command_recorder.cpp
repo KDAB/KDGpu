@@ -10,6 +10,7 @@
 
 #include "vulkan_command_recorder.h"
 #include <KDGpu/vulkan/vulkan_resource_manager.h>
+#include <KDGpu/vulkan/vulkan_handle_validation.h>
 #include <KDGpu/vulkan/vulkan_buffer.h>
 #include <KDGpu/vulkan/vulkan_command_buffer.h>
 #include <KDGpu/vulkan/vulkan_enums.h>
@@ -216,7 +217,9 @@ void VulkanCommandRecorder::begin() const
 void VulkanCommandRecorder::blitTexture(const TextureBlitOptions &options) const
 {
     VulkanTexture *srcVulkanTexture = vulkanResourceManager->getTexture(options.srcTexture);
+    KDGPU_VALIDATE_RESOURCE(srcVulkanTexture);
     VulkanTexture *dstVulkanTexture = vulkanResourceManager->getTexture(options.dstTexture);
+    KDGPU_VALIDATE_RESOURCE(dstVulkanTexture);
     const std::vector<VkImageBlit> vkRegions = buildRegions(options.regions);
 
     vkCmdBlitImage(commandBuffer,
@@ -232,6 +235,7 @@ void VulkanCommandRecorder::blitTexture(const TextureBlitOptions &options) const
 void VulkanCommandRecorder::clearBuffer(const BufferClear &clear) const
 {
     VulkanBuffer *dstBuf = vulkanResourceManager->getBuffer(clear.dstBuffer);
+    KDGPU_VALIDATE_RESOURCE(dstBuf);
 
     vkCmdFillBuffer(commandBuffer,
                     dstBuf->buffer,
@@ -242,6 +246,7 @@ void VulkanCommandRecorder::clearBuffer(const BufferClear &clear) const
 void VulkanCommandRecorder::clearColorTexture(const ClearColorTexture &clear) const
 {
     VulkanTexture *texture = vulkanResourceManager->getTexture(clear.texture);
+    KDGPU_VALIDATE_RESOURCE(texture);
     VkClearColorValue clearValue{};
     std::memcpy(&clearValue.uint32[0], &clear.clearValue.uint32[0], 4 * sizeof(uint32_t));
     const std::vector<VkImageSubresourceRange> vkRanges = buildImageSubresourceRanges(clear.ranges);
@@ -257,6 +262,7 @@ void VulkanCommandRecorder::clearColorTexture(const ClearColorTexture &clear) co
 void VulkanCommandRecorder::clearDepthStencilTexture(const ClearDepthStencilTexture &clear) const
 {
     VulkanTexture *texture = vulkanResourceManager->getTexture(clear.texture);
+    KDGPU_VALIDATE_RESOURCE(texture);
     const VkClearDepthStencilValue clearValue{
         .depth = clear.depthClearValue,
         .stencil = clear.stencilClearValue,
@@ -274,7 +280,9 @@ void VulkanCommandRecorder::clearDepthStencilTexture(const ClearDepthStencilText
 void VulkanCommandRecorder::copyBuffer(const BufferCopy &copy) const
 {
     VulkanBuffer *srcBuf = vulkanResourceManager->getBuffer(copy.src);
+    KDGPU_VALIDATE_RESOURCE(srcBuf);
     VulkanBuffer *dstBuf = vulkanResourceManager->getBuffer(copy.dst);
+    KDGPU_VALIDATE_RESOURCE(dstBuf);
 
     VkBufferCopy bufferCopy{};
     bufferCopy.size = copy.byteSize;
@@ -287,7 +295,9 @@ void VulkanCommandRecorder::copyBuffer(const BufferCopy &copy) const
 void VulkanCommandRecorder::copyBufferToTexture(const BufferToTextureCopy &copy) const
 {
     VulkanBuffer *srcVulkanBuffer = vulkanResourceManager->getBuffer(copy.srcBuffer);
+    KDGPU_VALIDATE_RESOURCE(srcVulkanBuffer);
     VulkanTexture *dstVulkanTexture = vulkanResourceManager->getTexture(copy.dstTexture);
+    KDGPU_VALIDATE_RESOURCE(dstVulkanTexture);
     const std::vector<VkBufferImageCopy> vkRegions = buildRegions(copy.regions);
 
     vkCmdCopyBufferToImage(commandBuffer,
@@ -301,7 +311,9 @@ void VulkanCommandRecorder::copyBufferToTexture(const BufferToTextureCopy &copy)
 void VulkanCommandRecorder::copyTextureToBuffer(const TextureToBufferCopy &copy) const
 {
     VulkanTexture *srcVulkanTexture = vulkanResourceManager->getTexture(copy.srcTexture);
+    KDGPU_VALIDATE_RESOURCE(srcVulkanTexture);
     VulkanBuffer *dstVulkanBuffer = vulkanResourceManager->getBuffer(copy.dstBuffer);
+    KDGPU_VALIDATE_RESOURCE(dstVulkanBuffer);
     const std::vector<VkBufferImageCopy> vkRegions = buildRegions(copy.regions);
 
     vkCmdCopyImageToBuffer(commandBuffer,
@@ -315,7 +327,9 @@ void VulkanCommandRecorder::copyTextureToBuffer(const TextureToBufferCopy &copy)
 void VulkanCommandRecorder::copyTextureToTexture(const TextureToTextureCopy &copy) const
 {
     VulkanTexture *srcVulkanTexture = vulkanResourceManager->getTexture(copy.srcTexture);
+    KDGPU_VALIDATE_RESOURCE(srcVulkanTexture);
     VulkanTexture *dstVulkanTexture = vulkanResourceManager->getTexture(copy.dstTexture);
+    KDGPU_VALIDATE_RESOURCE(dstVulkanTexture);
     const std::vector<VkImageCopy> vkRegions = buildRegions(copy.regions);
 
     vkCmdCopyImage(commandBuffer,
@@ -330,6 +344,7 @@ void VulkanCommandRecorder::copyTextureToTexture(const TextureToTextureCopy &cop
 void VulkanCommandRecorder::updateBuffer(const BufferUpdate &update) const
 {
     VulkanBuffer *dstVulkanBuffer = vulkanResourceManager->getBuffer(update.dstBuffer);
+    KDGPU_VALIDATE_RESOURCE(dstVulkanBuffer);
     // Note: to be used for update size smaller than 65536, we won't warn but Validation Layer should
     vkCmdUpdateBuffer(commandBuffer,
                       dstVulkanBuffer->buffer,
@@ -404,6 +419,7 @@ void VulkanCommandRecorder::bufferMemoryBarrier(const BufferMemoryBarrierOptions
         vkBufferBarrier.dstQueueFamilyIndex = options.dstQueueTypeIndex;
 
         const auto *vulkanBuffer = vulkanResourceManager->getBuffer(options.buffer);
+        KDGPU_VALIDATE_RESOURCE(vulkanBuffer);
         vkBufferBarrier.buffer = vulkanBuffer->buffer;
         vkBufferBarrier.offset = options.offset;
         vkBufferBarrier.size = options.size;
@@ -424,6 +440,7 @@ void VulkanCommandRecorder::bufferMemoryBarrier(const BufferMemoryBarrierOptions
         vkBufferBarrier.dstAccessMask = accessFlagsToVkAccessFlagBits(options.dstMask);
 
         const auto *vulkanBuffer = vulkanResourceManager->getBuffer(options.buffer);
+        KDGPU_VALIDATE_RESOURCE(vulkanBuffer);
         vkBufferBarrier.buffer = vulkanBuffer->buffer;
         vkBufferBarrier.offset = options.offset;
         vkBufferBarrier.size = options.size;
@@ -459,6 +476,7 @@ void VulkanCommandRecorder::textureMemoryBarrier(const TextureMemoryBarrierOptio
         vkImageBarrier.newLayout = textureLayoutToVkImageLayout(options.newLayout);
 
         const auto *vulkanTexture = vulkanResourceManager->getTexture(options.texture);
+        KDGPU_VALIDATE_RESOURCE(vulkanTexture);
         vkImageBarrier.image = vulkanTexture->image;
         vkImageBarrier.subresourceRange = {
             .aspectMask = textureAspectFlagsToVkImageAspectFlags(options.range.aspectMask),
@@ -488,6 +506,7 @@ void VulkanCommandRecorder::textureMemoryBarrier(const TextureMemoryBarrierOptio
         vkImageBarrier.newLayout = textureLayoutToVkImageLayout(options.newLayout);
 
         const auto *vulkanTexture = vulkanResourceManager->getTexture(options.texture);
+        KDGPU_VALIDATE_RESOURCE(vulkanTexture);
         vkImageBarrier.image = vulkanTexture->image;
         vkImageBarrier.subresourceRange = {
             .aspectMask = textureAspectFlagsToVkImageAspectFlags(options.range.aspectMask),
@@ -519,7 +538,9 @@ void VulkanCommandRecorder::executeSecondaryCommandBuffer(const Handle<CommandBu
 void VulkanCommandRecorder::resolveTexture(const TextureResolveOptions &options) const
 {
     VulkanTexture *srcVulkanTexture = vulkanResourceManager->getTexture(options.srcTexture);
+    KDGPU_VALIDATE_RESOURCE(srcVulkanTexture);
     VulkanTexture *dstVulkanTexture = vulkanResourceManager->getTexture(options.dstTexture);
+    KDGPU_VALIDATE_RESOURCE(dstVulkanTexture);
     const std::vector<VkImageResolve> vkRegions = buildResolveRegions(options.regions);
 
     vkCmdResolveImage(commandBuffer,
@@ -659,11 +680,13 @@ void VulkanCommandRecorder::buildAccelerationStructures(const BuildAccelerationS
         const bool isUpdateMode = geometryInfoKhr.mode == VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
         if (geometryBuildInfo.sourceStructure.isValid() && isUpdateMode) {
             VulkanAccelerationStructure *srcAccelerationStructure = vulkanResourceManager->getAccelerationStructure(geometryBuildInfo.destinationStructure);
+            KDGPU_VALIDATE_RESOURCE(srcAccelerationStructure);
             geometryInfoKhr.srcAccelerationStructure = srcAccelerationStructure->accelerationStructure;
         }
 
         if (geometryBuildInfo.destinationStructure.isValid()) {
             VulkanAccelerationStructure *dstAccelerationStructure = vulkanResourceManager->getAccelerationStructure(geometryBuildInfo.destinationStructure);
+            KDGPU_VALIDATE_RESOURCE(dstAccelerationStructure);
 
             // Create temporary ScratchBuffer (size is not the same whether we are updating or building)
             const VkDeviceSize scratchBufferSize = isUpdateMode ? dstAccelerationStructure->buildSizes.updateScratchSize : dstAccelerationStructure->buildSizes.buildScratchSize;

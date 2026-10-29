@@ -11,6 +11,7 @@
 #include "vulkan_compute_pass_command_recorder.h"
 #include <KDGpu/vulkan/vulkan_compute_pipeline.h>
 #include <KDGpu/vulkan/vulkan_resource_manager.h>
+#include <KDGpu/vulkan/vulkan_handle_validation.h>
 #include <KDGpu/vulkan/vulkan_enums.h>
 #include <KDGpu/vulkan/vulkan_device.h>
 
@@ -29,6 +30,7 @@ void VulkanComputePassCommandRecorder::setPipeline(const Handle<ComputePipeline_
 {
     pipeline = _pipeline;
     VulkanComputePipeline *vulkanPipeline = vulkanResourceManager->getComputePipeline(pipeline);
+    KDGPU_VALIDATE_RESOURCE(vulkanPipeline);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_COMPUTE, vulkanPipeline->pipeline);
 }
 
@@ -37,6 +39,7 @@ void VulkanComputePassCommandRecorder::setBindGroup(uint32_t group, const Handle
                                                     std::span<const uint32_t> dynamicBufferOffsets) const
 {
     VulkanBindGroup *bindGroup = vulkanResourceManager->getBindGroup(_bindGroup);
+    KDGPU_VALIDATE_RESOURCE(bindGroup);
     VkDescriptorSet set = bindGroup->descriptorSet;
 
     // Use the pipeline layout provided, otherwise fallback to the one from the currently
@@ -79,6 +82,7 @@ void VulkanComputePassCommandRecorder::dispatchCompute(std::span<const ComputeCo
 void VulkanComputePassCommandRecorder::dispatchComputeIndirect(const ComputeCommandIndirect &command) const
 {
     VulkanBuffer *vulkanBuffer = vulkanResourceManager->getBuffer(command.buffer);
+    KDGPU_VALIDATE_RESOURCE(vulkanBuffer);
     vkCmdDispatchIndirect(commandBuffer, vulkanBuffer->buffer, command.offset);
 }
 
@@ -91,6 +95,7 @@ void VulkanComputePassCommandRecorder::dispatchComputeIndirect(std::span<const C
 void VulkanComputePassCommandRecorder::pushConstant(const PushConstantRange &constantRange, const void *data) const
 {
     VulkanComputePipeline *vulkanPipeline = vulkanResourceManager->getComputePipeline(pipeline);
+    KDGPU_VALIDATE_RESOURCE(vulkanPipeline);
     VulkanPipelineLayout *pLayout = vulkanResourceManager->getPipelineLayout(vulkanPipeline->pipelineLayoutHandle);
 
     assert(pLayout != nullptr); // The PipelineLayout should outlive the pipelines
@@ -118,6 +123,7 @@ void VulkanComputePassCommandRecorder::pushBindGroup(uint32_t group,
                 vkPipelineLayout = vulkanPipelineLayout->pipelineLayout;
         } else if (pipeline.isValid()) {
             VulkanComputePipeline *vulkanPipeline = vulkanResourceManager->getComputePipeline(pipeline);
+            KDGPU_VALIDATE_RESOURCE(vulkanPipeline);
             VulkanPipelineLayout *vulkanPipelineLayout = vulkanResourceManager->getPipelineLayout(vulkanPipeline->pipelineLayoutHandle);
             if (vulkanPipelineLayout)
                 vkPipelineLayout = vulkanPipelineLayout->pipelineLayout;

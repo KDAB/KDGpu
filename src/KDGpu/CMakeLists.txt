@@ -181,6 +181,7 @@ set(HEADERS
     vulkan/vulkan_timeline_semaphore.h
     vulkan/vulkan_graphics_api.h
     vulkan/vulkan_graphics_pipeline.h
+    vulkan/vulkan_handle_validation.h
     vulkan/vulkan_instance.h
     vulkan/vulkan_pipeline_cache.h
     vulkan/vulkan_pipeline_layout.h

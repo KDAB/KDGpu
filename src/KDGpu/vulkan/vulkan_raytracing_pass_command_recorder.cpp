@@ -11,6 +11,7 @@
 #include "vulkan_raytracing_pass_command_recorder.h"
 #include <KDGpu/vulkan/vulkan_raytracing_pipeline.h>
 #include <KDGpu/vulkan/vulkan_resource_manager.h>
+#include <KDGpu/vulkan/vulkan_handle_validation.h>
 #include <KDGpu/vulkan/vulkan_enums.h>
 #include <KDGpu/vulkan/vulkan_device.h>
 #include <KDGpu/bind_group_options.h>
@@ -32,6 +33,7 @@ void VulkanRayTracingPassCommandRecorder::setPipeline(const Handle<RayTracingPip
 {
     pipeline = _pipeline;
     VulkanRayTracingPipeline *vulkanPipeline = vulkanResourceManager->getRayTracingPipeline(pipeline);
+    KDGPU_VALIDATE_RESOURCE(vulkanPipeline);
     vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_RAY_TRACING_KHR, vulkanPipeline->pipeline);
 }
 
@@ -40,6 +42,7 @@ void VulkanRayTracingPassCommandRecorder::setBindGroup(uint32_t group, const Han
                                                        std::span<const uint32_t> dynamicBufferOffsets) const
 {
     VulkanBindGroup *bindGroup = vulkanResourceManager->getBindGroup(_bindGroup);
+    KDGPU_VALIDATE_RESOURCE(bindGroup);
     VkDescriptorSet set = bindGroup->descriptorSet;
 
     // Use the pipeline layout provided, otherwise fallback to the one from the currently
@@ -77,6 +80,7 @@ VkStridedDeviceAddressRegionKHR buildVkStridedDeviceAddressRegion(
     VkStridedDeviceAddressRegionKHR vkRegion{};
     if (region.buffer.isValid()) {
         VulkanBuffer *vulkanBuffer = vulkanResourceManager->getBuffer(region.buffer);
+        KDGPU_VALIDATE_RESOURCE(vulkanBuffer, vkRegion);
         vkRegion.deviceAddress = vulkanBuffer->bufferDeviceAddress() + region.offset;
         vkRegion.size = region.size;
         vkRegion.stride = region.stride;
@@ -114,6 +118,7 @@ void VulkanRayTracingPassCommandRecorder::traceRays(const RayTracingCommand &ray
 void VulkanRayTracingPassCommandRecorder::pushConstant(const PushConstantRange &constantRange, const void *data) const
 {
     VulkanRayTracingPipeline *vulkanPipeline = vulkanResourceManager->getRayTracingPipeline(pipeline);
+    KDGPU_VALIDATE_RESOURCE(vulkanPipeline);
     VulkanPipelineLayout *pLayout = vulkanResourceManager->getPipelineLayout(vulkanPipeline->pipelineLayoutHandle);
 
     assert(pLayout != nullptr); // The PipelineLayout should outlive the pipelines
@@ -141,6 +146,7 @@ void VulkanRayTracingPassCommandRecorder::pushBindGroup(uint32_t group,
                 vkPipelineLayout = vulkanPipelineLayout->pipelineLayout;
         } else if (pipeline.isValid()) {
             VulkanRayTracingPipeline *vulkanPipeline = vulkanResourceManager->getRayTracingPipeline(pipeline);
+            KDGPU_VALIDATE_RESOURCE(vulkanPipeline);
             VulkanPipelineLayout *vulkanPipelineLayout = vulkanResourceManager->getPipelineLayout(vulkanPipeline->pipelineLayoutHandle);
             if (vulkanPipelineLayout)
                 vkPipelineLayout = vulkanPipelineLayout->pipelineLayout;
