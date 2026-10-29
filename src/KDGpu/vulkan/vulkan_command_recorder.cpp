@@ -679,7 +679,7 @@ void VulkanCommandRecorder::buildAccelerationStructures(const BuildAccelerationS
         // Source Structure to use when doing updates
         const bool isUpdateMode = geometryInfoKhr.mode == VK_BUILD_ACCELERATION_STRUCTURE_MODE_UPDATE_KHR;
         if (geometryBuildInfo.sourceStructure.isValid() && isUpdateMode) {
-            VulkanAccelerationStructure *srcAccelerationStructure = vulkanResourceManager->getAccelerationStructure(geometryBuildInfo.destinationStructure);
+            VulkanAccelerationStructure *srcAccelerationStructure = vulkanResourceManager->getAccelerationStructure(geometryBuildInfo.sourceStructure);
             KDGPU_VALIDATE_RESOURCE(srcAccelerationStructure);
             geometryInfoKhr.srcAccelerationStructure = srcAccelerationStructure->accelerationStructure;
         }

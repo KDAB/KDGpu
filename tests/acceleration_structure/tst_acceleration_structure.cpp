@@ -437,6 +437,62 @@ TEST_SUITE("AccelerationStructure")
 
             // THEN -> Shouldn't log validation errors
         }
+
+        SUBCASE("Update a BottomLevel Acceleration Structure from a different source structure")
+        {
+            // GIVEN
+            Buffer aabbBuffer = device.createBuffer(BufferOptions{
+                    .size = sizeof(VkAabbPositionsKHR),
+                    .usage = BufferUsageFlagBits::AccelerationStructureBuildInputReadOnlyBit | BufferUsageFlagBits::ShaderDeviceAddressBit,
+                    .memoryUsage = MemoryUsage::CpuToGpu,
+            });
+            const VkAabbPositionsKHR aabb{
+                .minX = -1.0f,
+                .minY = -1.0f,
+                .minZ = -1.0f,
+                .maxX = 1.0f,
+                .maxY = 1.0f,
+                .maxZ = 1.0f,
+            };
+            std::memcpy(aabbBuffer.map(), &aabb, sizeof(aabb));
+            aabbBuffer.unmap();
+
+            const AccelerationStructureGeometryAabbsData aabbGeometry{
+                .data = aabbBuffer,
+                .stride = sizeof(VkAabbPositionsKHR),
+            };
+            const AccelerationStructureOptions options{
+                .type = AccelerationStructureType::BottomLevel,
+                .flags = AccelerationStructureFlagBits::AllowUpdate,
+                .geometryTypesAndCount = { { .geometry = aabbGeometry } },
+            };
+            AccelerationStructure source = device.createAccelerationStructure(options);
+            AccelerationStructure destination = device.createAccelerationStructure(options);
+
+            auto buildOrUpdate = [&](BuildAccelerationStructureMode mode,
+                                     const Handle<AccelerationStructure_t> &src,
+                                     const Handle<AccelerationStructure_t> &dst) {
+                CommandRecorder c = device.createCommandRecorder();
+                c.buildAccelerationStructures(BuildAccelerationStructureOptions{
+                        .buildGeometryInfos = { {
+                                .mode = mode,
+                                .geometries = { aabbGeometry },
+                                .sourceStructure = src,
+                                .destinationStructure = dst,
+                                .buildRangeInfos = { { .primitiveCount = 1 } },
+                        } },
+                });
+                auto commandBuffer = c.finish();
+                graphicsQueue.submit(SubmitOptions{ .commandBuffers = { commandBuffer } });
+                device.waitUntilIdle();
+            };
+
+            // WHEN -> Only source gets built, destination is then updated from it
+            buildOrUpdate(BuildAccelerationStructureMode::Build, {}, source);
+            buildOrUpdate(BuildAccelerationStructureMode::Update, source, destination);
+
+            // THEN -> Shouldn't log validation errors
+        }
     }
 
     TEST_CASE("Comparison" * doctest::skip(!supportsRayTracing))
