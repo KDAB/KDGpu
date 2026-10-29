@@ -315,6 +315,73 @@ TEST_SUITE("Texture")
         CHECK(success);
     }
 
+    TEST_CASE("Move while mapped")
+    {
+        Device device = discreteGPUAdapter->createDevice();
+
+        // GIVEN
+        const TextureOptions textureOptions = {
+            .type = TextureType::TextureType2D,
+            .format = Format::R8G8B8A8_UNORM,
+            .extent = { 4, 4, 1 },
+            .mipLevels = 1,
+            .tiling = TextureTiling::Linear,
+            .usage = TextureUsageFlagBits::TransferSrcBit,
+            .memoryUsage = MemoryUsage::CpuToGpu
+        };
+
+        SUBCASE("Move construction transfers the mapping")
+        {
+            // GIVEN
+            Texture a = device.createTexture(textureOptions);
+            void *mapped = a.map();
+            REQUIRE(mapped != nullptr);
+
+            {
+                // WHEN
+                Texture b(std::move(a));
+
+                // THEN -> b owns the mapping, map() returns the existing pointer
+                CHECK(b.map() == mapped);
+                CHECK_FALSE(a.isValid());
+                CHECK(a.map() == nullptr); // a was invalided by the move
+
+                // THEN -> moved-from texture can be unmapped and destroyed without crashing
+                a.unmap();
+            }
+        }
+
+        SUBCASE("Move assignment transfers the mapping")
+        {
+            // GIVEN
+            Texture a = device.createTexture(textureOptions);
+            Texture b = device.createTexture(textureOptions);
+            void *mappedA = a.map();
+            REQUIRE(mappedA != nullptr);
+            REQUIRE(b.map() != nullptr);
+
+            // WHEN -> b's previous mapping is released, a's mapping is transferred
+            b = std::move(a);
+
+            // THEN
+            CHECK(b.map() == mappedA);
+            CHECK_FALSE(a.isValid());
+        }
+
+        SUBCASE("Destroying a mapped texture unmaps it")
+        {
+            // GIVEN
+            Texture t = device.createTexture(textureOptions);
+            REQUIRE(t.map() != nullptr);
+
+            // WHEN
+            t = {};
+
+            // THEN -> Shouldn't crash nor leak the mapping
+            CHECK(!t.isValid());
+        }
+    }
+
 #if VK_EXT_host_image_copy && !defined(KDGPU_PLATFORM_APPLE) // MoltenVK does not support VK_EXT_host_image_copy
     TEST_CASE("HostCopy" * doctest::skip(!discreteGPUAdapter->features().hostImageCopy))
     {

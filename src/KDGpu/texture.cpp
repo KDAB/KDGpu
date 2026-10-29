@@ -37,23 +37,31 @@ Texture::Texture(Texture &&other) noexcept
     m_api = std::exchange(other.m_api, nullptr);
     m_device = std::exchange(other.m_device, {});
     m_texture = std::exchange(other.m_texture, {});
+    m_mapped = std::exchange(other.m_mapped, nullptr);
 }
 
 Texture &Texture::operator=(Texture &&other) noexcept
 {
     if (this != &other) {
-        if (isValid())
+        if (isValid()) {
+            if (m_mapped)
+                unmap();
             m_api->resourceManager()->deleteTexture(handle());
+        }
 
         m_api = std::exchange(other.m_api, nullptr);
         m_device = std::exchange(other.m_device, {});
         m_texture = std::exchange(other.m_texture, {});
+        m_mapped = std::exchange(other.m_mapped, nullptr);
     }
     return *this;
 }
 
 Texture::~Texture()
 {
+    if (m_mapped)
+        unmap();
+
     if (isValid())
         m_api->resourceManager()->deleteTexture(handle());
 }
