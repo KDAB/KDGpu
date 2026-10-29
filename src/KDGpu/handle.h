@@ -64,7 +64,10 @@ bool operator!=(const KDGpu::Handle<T> &lhs, const KDGpu::Handle<T> &rhs)
 template<typename T>
 bool operator<(const KDGpu::Handle<T> &lhs, const KDGpu::Handle<T> &rhs)
 {
-    return lhs.index() < rhs.index();
+    // Must order on the generation as well to stay consistent with operator==
+    if (lhs.index() != rhs.index())
+        return lhs.index() < rhs.index();
+    return lhs.generation() < rhs.generation();
 }
 
 template<typename T>

@@ -181,6 +181,61 @@ TEST_CASE("Insertion and removal")
     }
 }
 
+TEST_CASE("Handle ordering")
+{
+    SUBCASE("Handles reusing an index are ordered by generation")
+    {
+        // GIVEN
+        IntPool array;
+
+        // WHEN
+        auto handle = array.insert(5);
+        array.remove(handle);
+        const auto replacementHandle = array.insert(7);
+
+        // THEN
+        REQUIRE(handle.index() == replacementHandle.index());
+        REQUIRE(handle != replacementHandle);
+        CHECK(handle < replacementHandle);
+        CHECK(!(replacementHandle < handle));
+    }
+
+    SUBCASE("Index takes precedence over generation")
+    {
+        // GIVEN
+        IntPool array;
+
+        // WHEN
+        auto handle = array.insert(5);
+        const auto handle2 = array.insert(7);
+        array.remove(handle);
+        auto replacementHandle = array.insert(9);
+
+        // THEN
+        REQUIRE(replacementHandle.index() < handle2.index());
+        REQUIRE(replacementHandle.generation() > handle2.generation());
+        CHECK(replacementHandle < handle2);
+        CHECK_FALSE(handle2 < replacementHandle);
+    }
+
+    SUBCASE("Ordered containers keep handles reusing an index distinct")
+    {
+        // GIVEN
+        IntPool array;
+
+        // WHEN
+        auto handle = array.insert(5);
+        array.remove(handle);
+        const auto replacementHandle = array.insert(7);
+
+        // THEN
+        const std::set<decltype(handle)> handles{ handle, replacementHandle };
+        CHECK(handles.size() == 2);
+        CHECK(handles.count(handle) == 1);
+        CHECK(handles.count(replacementHandle) == 1);
+    }
+}
+
 TEST_CASE("handleForIndex")
 {
     SUBCASE("An empty pool never returns a valid handle")
