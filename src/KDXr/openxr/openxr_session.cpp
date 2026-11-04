@@ -177,8 +177,6 @@ EndFrameResult OpenXrSession::endFrame(const EndFrameOptions &options)
     // Create the corresponding OpenXR composition layer structures
     const auto layerCount = options.layers.size();
     xrLayers.resize(layerCount);
-    if (supportsCompositorLayerDepth)
-        xrLayerDepthTests.reserve(layerCount);
 
     // Clear the various types of projection layer containers. The first time we call endFrame(),
     // the vectors will begin to grow to the size of the number of layers. After that, they will
@@ -192,6 +190,25 @@ EndFrameResult OpenXrSession::endFrame(const EndFrameOptions &options)
     xrLayerCubes.clear();
     xrLayerPassthrough.clear();
 
+    // We store pointers to elements of the above vectors (in xrLayers and in the next/views
+    // members of the OpenXR structs). These pointers must remain valid until xrEndFrame is
+    // called, so we must make sure none of the vectors reallocates while we fill them in.
+    // Reserve enough capacity for the worst case up front.
+    size_t totalProjectionViewCount = 0;
+    for (const auto *layer : options.layers) {
+        if (layer->type == CompositionLayerType::Projection)
+            totalProjectionViewCount += reinterpret_cast<const ProjectionLayer *>(layer)->views.size();
+    }
+    xrLayerProjections.reserve(layerCount);
+    xrLayerProjectionViews.reserve(totalProjectionViewCount);
+    xrLayerDepthInfos.reserve(totalProjectionViewCount);
+    xrLayerQuads.reserve(layerCount);
+    xrLayerCylinders.reserve(layerCount);
+    xrLayerCubes.reserve(layerCount);
+    xrLayerPassthrough.reserve(layerCount);
+    if (supportsCompositorLayerDepth)
+        xrLayerDepthTests.reserve(layerCount);
+
     // count the layers we actually add, in case some are skipped
     uint32_t addedLayerCount = 0;
 
@@ -201,11 +218,8 @@ EndFrameResult OpenXrSession::endFrame(const EndFrameOptions &options)
             auto &projectionLayer = reinterpret_cast<ProjectionLayer &>(*options.layers[layerIndex]);
             const auto viewCount = projectionLayer.views.size();
 
-            // Reserve space for the views and depth infos. We do this up front so that we do not invalidate the pointers
-            // to the views and depth infos when we add the next pointers to the views.
-            xrLayerProjectionViews.reserve(viewCount);
-            xrLayerDepthInfos.reserve(viewCount);
-
+            // Note: capacity for the views and depth infos was reserved before the loop so that
+            // the pointers we take below are not invalidated by subsequent push_backs.
             for (size_t viewIndex = 0; viewIndex < viewCount; ++viewIndex) {
                 auto openxrSwapchain = openxrResourceManager->getSwapchain(projectionLayer.views[viewIndex].swapchainSubTexture.swapchain);
                 assert(openxrSwapchain);
