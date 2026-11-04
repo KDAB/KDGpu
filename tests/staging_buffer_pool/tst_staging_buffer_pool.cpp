@@ -88,6 +88,30 @@ TEST_SUITE("StagingBufferPool")
             CHECK(std::memcmp(bin.mapped, testData.data(), 512) == 0);
         }
 
+        SUBCASE("Rejects data larger than the bin size")
+        {
+            // GIVEN
+            KDGpuUtils::ResourceDeleter deleter(&device, MAX_FRAMES_IN_FLIGHT);
+            KDGpuUtils::StagingBufferPoolImpl<1, 512> stagingBufferPool(&device, &deleter);
+
+            // WHEN
+            const std::vector<uint8_t> tooBigTestData = std::vector<uint8_t>(513, 0xaa);
+            const std::pair<size_t, KDGpu::Handle<KDGpu::Buffer_t>> result = stagingBufferPool.stage(tooBigTestData);
+
+            // THEN
+            CHECK(!result.second.isValid());
+            CHECK(stagingBufferPool.bins().empty());
+
+            // WHEN -> pool still usable afterwards
+            const std::vector<uint8_t> testData = std::vector<uint8_t>(512, 0xbb);
+            const std::pair<size_t, KDGpu::Handle<KDGpu::Buffer_t>> r2 = stagingBufferPool.stage(testData);
+
+            // THEN
+            CHECK(r2.second.isValid());
+            REQUIRE(stagingBufferPool.bins().size() == 1);
+            CHECK(std::memcmp(stagingBufferPool.bins()[0].mapped, testData.data(), 512) == 0);
+        }
+
         SUBCASE("Reuses last bin if content fits")
         {
             KDGpuUtils::ResourceDeleter deleter(&device, MAX_FRAMES_IN_FLIGHT);
