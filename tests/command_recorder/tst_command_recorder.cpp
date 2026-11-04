@@ -940,9 +940,19 @@ TEST_CASE("CommandRecorder")
     SUBCASE("Clear Depth Stencil Texture")
     {
         // GIVEN
+        // Vulkan only requires one of these formats to support depth stencil attachments
+        Format depthStencilFormat = Format::UNDEFINED;
+        for (const Format format : { Format::D24_UNORM_S8_UINT, Format::D32_SFLOAT_S8_UINT }) {
+            if (transferAdapter->formatProperties(format).optimalTilingFeatures & FormatFeatureFlagBit::DepthStencilAttachmentBit) {
+                depthStencilFormat = format;
+                break;
+            }
+        }
+        REQUIRE(depthStencilFormat != Format::UNDEFINED);
+
         const Texture depthTexture = device.createTexture(TextureOptions{
                 .type = TextureType::TextureType2D,
-                .format = Format::D24_UNORM_S8_UINT,
+                .format = depthStencilFormat,
                 .extent = { 256, 256, 1 },
                 .mipLevels = 1,
                 .samples = SampleCountFlagBits::Samples1Bit,
@@ -951,7 +961,7 @@ TEST_CASE("CommandRecorder")
         });
 
         // THEN
-        CHECK(depthTexture.isValid());
+        REQUIRE(depthTexture.isValid());
 
         // WHEN
         CommandRecorder c = device.createCommandRecorder();
