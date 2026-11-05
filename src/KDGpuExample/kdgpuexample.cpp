@@ -11,12 +11,13 @@
 #include "kdgpuexample.h"
 
 #include <KDGpu/utils/logging.h>
+#include <KDGpu/utils/spirv.h>
 
 #include <KDFoundation/core_application.h>
 #include <KDUtils/dir.h>
 
 #include <cstdlib>
-#include <cstring>
+#include <stdexcept>
 
 namespace KDGpuExample {
 
@@ -67,10 +68,13 @@ std::vector<uint32_t> readShaderFile(KDUtils::File &file)
     }
 
     const ByteArray fileContent = file.readAll();
-    std::vector<uint32_t> buffer(fileContent.size() / 4);
-    std::memcpy(buffer.data(), fileContent.data(), fileContent.size());
+    std::optional<std::vector<uint32_t>> code = KDGpu::spirvFromBytes(fileContent.data(), fileContent.size());
+    if (!code) {
+        SPDLOG_LOGGER_CRITICAL(KDGpu::Logger::logger(), "File {} does not contain valid SPIR-V", file.path());
+        throw std::runtime_error("Invalid SPIR-V file");
+    }
 
-    return buffer;
+    return std::move(*code);
 }
 
 } // namespace KDGpuExample

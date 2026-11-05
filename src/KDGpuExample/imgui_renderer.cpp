@@ -18,12 +18,14 @@
 #include <KDGpu/device.h>
 #include <KDGpu/render_pass.h>
 #include <KDGpu/texture_options.h>
+#include <KDGpu/utils/spirv.h>
 #include <KDUtils/color.h>
 
 #include <cmrc/cmrc.hpp>
 
 #include <imgui.h>
 
+#include <stdexcept>
 #include <vector>
 
 CMRC_DECLARE(KDGpuExample::ShaderResources);
@@ -69,10 +71,10 @@ struct VertexImGui {
 std::vector<uint32_t> readShaderFileFromCmrc(cmrc::embedded_filesystem &fs, const std::string &filename)
 {
     auto file = fs.open(filename);
-    const std::size_t byteSize = file.size();
-    std::vector<uint32_t> buffer(byteSize / 4);
-    std::memcpy(buffer.data(), file.cbegin(), byteSize);
-    return buffer;
+    std::optional<std::vector<uint32_t>> code = KDGpu::spirvFromBytes(file.cbegin(), file.size());
+    if (!code)
+        throw std::runtime_error("Invalid embedded SPIR-V shader " + filename);
+    return std::move(*code);
 }
 
 } // namespace

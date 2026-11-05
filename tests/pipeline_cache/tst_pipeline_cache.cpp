@@ -15,6 +15,7 @@
 #include <KDGpu/device.h>
 #include <KDGpu/instance.h>
 #include <KDGpu/vulkan/vulkan_graphics_api.h>
+#include <KDGpu/utils/spirv.h>
 
 #include <KDUtils/file.h>
 #include <KDUtils/dir.h>
@@ -39,18 +40,11 @@ std::vector<uint32_t> readShaderFile(const std::string &filename)
 {
     using namespace KDUtils;
 
-    File file(File::exists(filename) ? filename : Dir::applicationDir().absoluteFilePath(filename));
-
-    if (!file.open(std::ios::in | std::ios::binary)) {
-        SPDLOG_CRITICAL("Failed to open file {}", filename);
-        throw std::runtime_error("Failed to open file");
-    }
-
-    const ByteArray fileContent = file.readAll();
-    std::vector<uint32_t> buffer(fileContent.size() / 4);
-    std::memcpy(buffer.data(), fileContent.data(), fileContent.size());
-
-    return buffer;
+    const std::string path = File::exists(filename) ? filename : Dir::applicationDir().absoluteFilePath(filename);
+    std::optional<std::vector<uint32_t>> code = KDGpu::readSpirvFile(path);
+    if (!code)
+        throw std::runtime_error("Failed to load SPIR-V file " + path);
+    return std::move(*code);
 }
 
 Format selectDepthFormat(Adapter *adapter)

@@ -55,6 +55,7 @@
 #include <KDGpu/sampler_options.h>
 #include <KDGpu/render_pass_command_recorder_options.h>
 #include <KDGpu/vulkan/vulkan_graphics_api.h>
+#include <KDGpu/utils/spirv.h>
 
 #include <vector>
 #include <cstring>
@@ -99,14 +100,8 @@ size_t dataSize = 0;
 //! [load_spirv]
 std::vector<uint32_t> loadSpirv(const std::string &filepath)
 {
-    std::ifstream file(filepath, std::ios::binary | std::ios::ate);
-    if (!file.is_open())
-        return {};
-    size_t fileSize = static_cast<size_t>(file.tellg());
-    std::vector<uint32_t> buffer(fileSize / sizeof(uint32_t));
-    file.seekg(0);
-    file.read(reinterpret_cast<char *>(buffer.data()), fileSize);
-    return buffer;
+    // Validates the file content; readSpirvFile() returns std::nullopt on error
+    return KDGpu::readSpirvFile(filepath).value_or(std::vector<uint32_t>{});
 }
 //! [load_spirv]
 

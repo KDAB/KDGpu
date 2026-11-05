@@ -16,6 +16,7 @@
 #include <KDGpu/bind_group_options.h>
 #include <KDGpu/graphics_pipeline_options.h>
 #include <KDGpu/swapchain_options.h>
+#include <KDGpu/utils/spirv.h>
 
 #include <iostream>
 #include <fstream>
@@ -29,24 +30,10 @@ namespace {
 
 std::vector<uint32_t> readShaderFile(const std::string &filename)
 {
-    std::ifstream inputFile(filename, std::ios::binary);
-
-    // Check if the file is open
-    if (!inputFile.is_open()) {
-        SPDLOG_CRITICAL("Failed to open file {}", filename);
-        throw std::runtime_error("Failed to open file");
-    }
-
-    // Read the contents of the binary file into a vector of bytes
-    std::vector<char> fileContent((std::istreambuf_iterator<char>(inputFile)), std::istreambuf_iterator<char>());
-
-    // Close the file
-    inputFile.close();
-
-    std::vector<uint32_t> buffer(fileContent.size() / 4);
-    std::memcpy(buffer.data(), fileContent.data(), fileContent.size());
-
-    return buffer;
+    std::optional<std::vector<uint32_t>> code = KDGpu::readSpirvFile(filename);
+    if (!code)
+        throw std::runtime_error("Failed to load SPIR-V file " + filename);
+    return std::move(*code);
 }
 
 std::shared_ptr<spdlog::logger> createLogger(const std::string &name)
