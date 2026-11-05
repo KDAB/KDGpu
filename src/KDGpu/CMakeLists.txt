@@ -47,6 +47,7 @@ set(SOURCES
     timestamp_query_recorder.cpp
     ycbcr_conversion.cpp
     utils/logging.cpp
+    utils/spirv.cpp
     vulkan/vulkan_acceleration_structure.cpp
     vulkan/vulkan_adapter.cpp
     vulkan/vulkan_bind_group.cpp
@@ -161,6 +162,7 @@ set(HEADERS
     utils/flags.h
     utils/formatters.h
     utils/logging.h
+    utils/spirv.h
     vulkan/vulkan_acceleration_structure.h
     vulkan/vulkan_adapter.h
     vulkan/vulkan_bind_group.h

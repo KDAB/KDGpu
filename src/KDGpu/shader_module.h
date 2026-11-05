@@ -49,7 +49,7 @@ struct ShaderModule_t;
 
     \snippet kdgpu_doc_snippets.cpp shadermodule_from_spirv_file
 
-    \sa KDGpuExample::readShaderFile
+    \sa KDGpu::readSpirvFile, KDGpu::spirvFromBytes, KDGpuExample::readShaderFile
 
     <b>Loading shader from SPIR-V data in memory:</b>
 

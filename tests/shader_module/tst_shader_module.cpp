@@ -12,6 +12,7 @@
 #include <KDGpu/device.h>
 #include <KDGpu/instance.h>
 #include <KDGpu/vulkan/vulkan_graphics_api.h>
+#include <KDGpu/utils/spirv.h>
 
 #include <KDUtils/file.h>
 #include <KDUtils/dir.h>
@@ -106,6 +107,74 @@ TEST_SUITE("Shader_Module")
             CHECK(shaderModule3.isValid());
             CHECK(!shaderModule2.isValid());
             CHECK(shaderModule3.handle() == shaderModule2Handle);
+        }
+    }
+}
+
+TEST_SUITE("SPIR-V helpers")
+{
+    TEST_CASE("spirvFromBytes")
+    {
+        SUBCASE("Converts valid SPIR-V bytes to words")
+        {
+            // GIVEN
+            const std::vector<uint32_t> words{ SpirvMagicNumber, 0x00010000, 0, 1, 0 };
+
+            // WHEN
+            const std::optional<std::vector<uint32_t>> code = spirvFromBytes(words.data(), words.size() * sizeof(uint32_t));
+
+            // THEN
+            REQUIRE(code.has_value());
+            CHECK(*code == words);
+        }
+
+        SUBCASE("Rejects empty data")
+        {
+            CHECK(!spirvFromBytes(nullptr, 0).has_value());
+            CHECK(!spirvFromBytes(std::span<const uint8_t>{}).has_value());
+        }
+
+        SUBCASE("Rejects null data with non-zero size")
+        {
+            CHECK(!spirvFromBytes(nullptr, 16).has_value());
+        }
+
+        SUBCASE("Rejects data whose size is not a multiple of 4")
+        {
+            // GIVEN
+            const std::vector<uint32_t> words{ SpirvMagicNumber, 0x00010000, 0, 1, 0 };
+
+            // THEN
+            for (size_t trailing = 1; trailing < sizeof(uint32_t); ++trailing)
+                CHECK(!spirvFromBytes(words.data(), (words.size() - 1) * sizeof(uint32_t) + trailing).has_value());
+        }
+
+        SUBCASE("Rejects data with a bad magic number")
+        {
+            // GIVEN
+            const std::vector<uint32_t> words{ 0x03022307, 0x00010000, 0, 1, 0 };
+
+            // THEN
+            CHECK(!spirvFromBytes(words.data(), words.size() * sizeof(uint32_t)).has_value());
+        }
+    }
+
+    TEST_CASE("readSpirvFile")
+    {
+        SUBCASE("Reads a valid SPIR-V file")
+        {
+            // WHEN
+            const std::optional<std::vector<uint32_t>> code = readSpirvFile(assetPath() + "/shaders/tests/compute_pipeline/empty_compute.comp.spv");
+
+            // THEN
+            REQUIRE(code.has_value());
+            REQUIRE(!code->empty());
+            CHECK(code->front() == SpirvMagicNumber);
+        }
+
+        SUBCASE("Returns std::nullopt for a missing file")
+        {
+            CHECK(!readSpirvFile(assetPath() + "/shaders/tests/does_not_exist.spv").has_value());
         }
     }
 }
