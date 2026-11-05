@@ -169,13 +169,22 @@ PresentResult VulkanQueue::present(const PresentOptions &options)
     const uint32_t swapchainCount = static_cast<uint32_t>(options.swapchainInfos.size());
     std::vector<VkSwapchainKHR> swapchains;
     std::vector<uint32_t> imageIndices;
+    std::vector<OptionalHandle<Fence_t>> swapchainFencesToSignal;
     swapchains.reserve(swapchainCount);
     imageIndices.reserve(swapchainCount);
+    swapchainFencesToSignal.reserve(swapchainCount);
     for (uint32_t i = 0; i < swapchainCount; ++i) {
         auto *vulkanSwapchain = vulkanResourceManager->getSwapchain(options.swapchainInfos.at(i).swapchain);
+        const OptionalHandle<Fence_t> swapchainFenceH = (i < options.signalFence.size()) ? options.signalFence[i] : OptionalHandle<Fence_t>{};
+
         if (vulkanSwapchain) {
             swapchains.push_back(vulkanSwapchain->swapchain);
             imageIndices.push_back(options.swapchainInfos.at(i).imageIndex);
+            swapchainFencesToSignal.push_back(swapchainFenceH);
+        } else {
+            if (swapchainFenceH.isValid()) {
+                SPDLOG_LOGGER_WARN(Logger::logger(), "Swapchain at index {} is invalid and won't be presented, its signal fence won't be signalled", i);
+            }
         }
     }
 
@@ -199,14 +208,16 @@ PresentResult VulkanQueue::present(const PresentOptions &options)
     std::vector<VkFence> presentVkFencesToSignal;
 
     if (options.signalFence.size() > 0) {
-        presentVkFencesToSignal.resize(presentFenceInfo.swapchainCount);
-        assert(options.signalFence.size() <= presentVkFencesToSignal.size());
+        if (options.signalFence.size() > options.swapchainInfos.size()) {
+            SPDLOG_LOGGER_WARN(Logger::logger(), "PresentOptions has more fences ({}) to signal than swapchains ({}). Extra fences will be ignored", options.signalFence.size(), options.swapchainInfos.size());
+        }
 
-        size_t lastFenceIndex = 0;
-        for (const auto &fenceHandle : options.signalFence) {
+        presentVkFencesToSignal.resize(swapchainFencesToSignal.size(), VK_NULL_HANDLE);
+        for (size_t swapchainIdx = 0; swapchainIdx < presentInfo.swapchainCount; ++swapchainIdx) {
+            const OptionalHandle<Fence_t> &fenceHandle = swapchainFencesToSignal[swapchainIdx];
             VulkanFence *vulkanFence = vulkanResourceManager->getFence(fenceHandle);
             if (vulkanFence != nullptr) {
-                presentVkFencesToSignal[lastFenceIndex++] = vulkanFence->fence;
+                presentVkFencesToSignal[swapchainIdx] = vulkanFence->fence;
             }
         }
         presentFenceInfo.pFences = presentVkFencesToSignal.data();
