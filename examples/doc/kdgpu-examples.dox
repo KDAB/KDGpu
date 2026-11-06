@@ -48,6 +48,7 @@
     - \subpage dynamic_ubo - Dynamic uniform buffer offsets for efficient per-object data
     - \subpage compute_particles - GPU particle simulation using compute shaders
     - \subpage offscreen_rendering - Headless rendering to image files without a window
+    - \subpage gpu_benchmark - Headless GPU micro-benchmarks timed with timestamp queries
 
     \subsection descriptor_examples Descriptor Management
     - \subpage bindgroup_indexing - Descriptor array indexing with nonUniformEXT qualifier

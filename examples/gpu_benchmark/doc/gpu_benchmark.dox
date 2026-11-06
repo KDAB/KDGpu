@@ -1,0 +1,47 @@
+/*
+  This file is part of KDGpu.
+
+  SPDX-FileCopyrightText: 2026 Klarälvdalens Datakonsult AB, a KDAB Group company <info@kdab.com>
+
+  SPDX-License-Identifier: MIT
+
+  Contact KDAB at <info@kdab.com> for commercial licensing options.
+*/
+
+/*!
+\page gpu_benchmark GPU Benchmark
+\ingroup kdgpu-examples
+
+\brief Headless GPU micro-benchmarks timed with GPU timestamp queries.
+
+This example is a command line tool that measures raw GPU throughput. Like \ref offscreen_rendering it
+creates its own Instance and Device and never opens a window, so results are not affected by swapchain
+presentation, vsync or compositor scheduling.
+
+\section gpu_benchmark_benchmarks Benchmarks
+
+- \c buffer_copy - CommandRecorder::copyBuffer() between two device-local buffers. Reports bytes read + written per second.
+- \c compute_bandwidth - A compute shader reading and writing \c vec4 elements over the same buffers.
+- \c compute_alu_fp32 - A compute shader running 8 independent \c vec4 FMA chains per invocation. Reports FP32 FLOPS.
+- \c fill_rate_blend - 16 additively blended full-screen triangles into a 4096x4096 RGBA8 target. Blending forces a
+  read-modify-write per fragment so tile-based GPUs cannot discard hidden layers.
+
+\section gpu_benchmark_timing Timing
+
+Each iteration records its workload in its own command buffer, between two timestamps written with a
+TimestampQueryRecorder:
+
+- A full memory barrier is recorded first (outside the timed region) so iterations do not overlap.
+- TimestampQueryRecorder::writeTimestamp() with PipelineStageFlagBit::TopOfPipeBit, then the workload, then
+  PipelineStageFlagBit::BottomOfPipeBit.
+- The command buffer is submitted with a Fence, and the tool waits for the fence before reading the results
+  with TimestampQueryRecorder::queryResults().
+- Tick deltas are masked with Queue::timestampValidBits() and converted to nanoseconds with
+  TimestampQueryRecorder::timestampPeriod().
+
+Each benchmark runs 5 untimed warm-up iterations followed by 20 timed ones on the default adapter. The results
+are printed to the console as a table with min, median, p95 and standard deviation, plus throughput at the
+median and at the best time.
+
+Use a release build for meaningful numbers: debug builds of KDGpu enable the Vulkan validation layers.
+*/

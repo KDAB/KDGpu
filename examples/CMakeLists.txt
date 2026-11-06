@@ -11,7 +11,7 @@ function(add_kdgpu_example)
     include(CMakeParseArguments)
     cmake_parse_arguments(
         KD_ARGS
-        ""
+        "CONSOLE"
         "NAME"
         "SOURCES;LIBS"
         ${ARGN}
@@ -19,7 +19,8 @@ function(add_kdgpu_example)
 
     add_executable(${KD_ARGS_NAME} ${KD_ARGS_SOURCES})
 
-    if(WIN32)
+    # CONSOLE: command line tools that print to stdout keep the default console subsystem
+    if(WIN32 AND NOT KD_ARGS_CONSOLE)
         # force no console window, but keep main() as cross-platform entry point
         target_link_options(${KD_ARGS_NAME} PRIVATE "/SUBSYSTEM:windows" "/ENTRY:mainCRTStartup")
     endif()
@@ -57,6 +58,7 @@ endfunction()
 if(TARGET KDGpu::KDGpuExample)
     add_subdirectory(compute_particles)
     add_subdirectory(dynamic_ubo)
+    add_subdirectory(gpu_benchmark)
     add_subdirectory(hello_sphere_rt)
     add_subdirectory(hello_triangle_msaa)
     add_subdirectory(hello_triangle_msaa_dynamic_rendering)

@@ -1,0 +1,49 @@
+#version 450
+
+// ALU throughput: 8 independent vec4 FMA chains per invocation
+// Each loop iteration is
+// fma is 2 FLOPS
+// 8 (chains) * 4 (components) * 2 (mul + add) = 64 FLOPs.
+// The result is written out so the compiler cannot eliminate the work.
+
+layout(local_size_x = 256) in;
+
+layout(std430, set = 0, binding = 0) writeonly buffer Out {
+    vec4 outData[];
+};
+
+layout(push_constant) uniform PushConstants {
+    uint iterations;
+    float mulValue;
+    float addValue;
+} pc;
+
+void main()
+{
+    const uint gid = gl_GlobalInvocationID.x;
+    const vec4 m = vec4(pc.mulValue);
+    const vec4 b = vec4(pc.addValue);
+
+    vec4 a0 = vec4(float(gid)) * 1.0e-6;
+    vec4 a1 = a0 + 1.0;
+    vec4 a2 = a0 + 2.0;
+    vec4 a3 = a0 + 3.0;
+    vec4 a4 = a0 + 4.0;
+    vec4 a5 = a0 + 5.0;
+    vec4 a6 = a0 + 6.0;
+    vec4 a7 = a0 + 7.0;
+
+    // fma(a, b, c) => a * b + c
+    for (uint i = 0; i < pc.iterations; ++i) {
+        a0 = fma(a0, m, b);
+        a1 = fma(a1, m, b);
+        a2 = fma(a2, m, b);
+        a3 = fma(a3, m, b);
+        a4 = fma(a4, m, b);
+        a5 = fma(a5, m, b);
+        a6 = fma(a6, m, b);
+        a7 = fma(a7, m, b);
+    }
+
+    outData[gid] = a0 + a1 + a2 + a3 + a4 + a5 + a6 + a7;
+}
