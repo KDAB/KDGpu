@@ -11,10 +11,9 @@ struct AlphaFragment {
 
 layout(location = 0) out vec4 fragColor;
 
-layout(set = 0, binding = 0) uniform sampler2D gBufferWorldPositions;
-layout(set = 0, binding = 1) uniform sampler2D gBufferWorldNormals;
-layout(set = 0, binding = 2) uniform sampler2D gBufferColors;
-layout(set = 0, binding = 3) uniform sampler2D gBufferDepth;
+layout(set = 0, binding = 0) uniform sampler2D gBufferWorldNormals;
+layout(set = 0, binding = 1) uniform sampler2D gBufferColors;
+layout(set = 0, binding = 2) uniform sampler2D gBufferDepth;
 
 layout(std430, set = 1, binding = 0) coherent readonly buffer AlphaFragments
 {

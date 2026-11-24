@@ -1,9 +1,8 @@
 #version 450
 #extension GL_ARB_separate_shader_objects : enable
 
-layout(location = 0) out vec4 outPos;
-layout(location = 1) out vec4 outNormal;
-layout(location = 2) out vec4 outColor;
+layout(location = 0) out vec4 outNormal;
+layout(location = 1) out vec4 outColor;
 
 layout(location = 0) in vec4 color;
 layout(location = 1) in vec3 worldNormal;
@@ -53,5 +52,4 @@ void main()
 {
     outColor = adsModel(color);
     outNormal = vec4(normalize(worldNormal), 0);
-    outPos = vec4(worldPosition, 1.0);
 }

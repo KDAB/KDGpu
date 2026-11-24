@@ -53,14 +53,12 @@ private:
     } m_particles;
 
     struct GBuffer {
-        KDGpu::Texture posTexture;
         KDGpu::Texture normalTexture;
         KDGpu::Texture colorTexture;
         KDGpu::Texture depthTexture;
         KDGpu::Texture fragmentHeadsPointer;
         KDGpu::Texture shadowTexture;
 
-        KDGpu::TextureView posTextureView;
         KDGpu::TextureView normalTextureView;
         KDGpu::TextureView colorTextureView;
         KDGpu::TextureView depthTextureView;

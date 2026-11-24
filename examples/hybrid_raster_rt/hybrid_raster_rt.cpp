@@ -47,10 +47,10 @@ using namespace KDGpuExample;
 
    1) The sphere's positions are animated using a compute shader
    2) A Deferred Rendering approach is used where we record Depth in a Z-Fill pre-pass and then record
-      WorldPosition and WorldNormals and Colors for the Opaque Meshes.
+      WorldNormals and Colors for the Opaque Meshes. World positions are reconstructed from Depth when needed.
    3) For Alpha Blended meshes, we use a linked list to store alpha fragments along with their depth
    4) For all meshes, we generate AccelerationStructures. This allows use to use RayTracing to
-      create a Shadow Texture. Essentially for each world position we recorded in our GBuffer, we compute
+      create a Shadow Texture. Essentially for each world position we reconstruct from our GBuffer depth, we compute
       a ray from that world position to the light source. Any Intersection against that ray means that
       some other mesh is obstructing the light, hence we have shadows.
    5) Finally we composite everything together by:
@@ -170,12 +170,16 @@ std::vector<Vertex> initializeSphereMesh()
 
 std::vector<uint8_t> updateCameraData(float width, float height)
 {
-    std::vector<uint8_t> rawCameraData(2 * sizeof(glm::mat4));
+    std::vector<uint8_t> rawCameraData(3 * sizeof(glm::mat4));
     const glm::mat4 viewMatrix = glm::lookAt(glm::vec3(0.0f, -50.0f, -150.0f), glm::vec3(0.0f, 0.0f, 0.0f), glm::vec3(0.0f, 1.0f, 0.0f));
     const glm::mat4 projectionMatrix = glm::perspective(45.0f, width / height, 0.1f, 1000.0f);
 
     std::memcpy(rawCameraData.data(), glm::value_ptr(viewMatrix), sizeof(glm::mat4));
     std::memcpy(rawCameraData.data() + sizeof(glm::mat4), glm::value_ptr(projectionMatrix), sizeof(glm::mat4));
+
+    // Used to reconstruct world positions from the GBuffer depth
+    const glm::mat4 inverseViewProjectionMatrix = glm::inverse(projectionMatrix * viewMatrix);
+    std::memcpy(rawCameraData.data() + 2 * sizeof(glm::mat4), glm::value_ptr(inverseViewProjectionMatrix), sizeof(glm::mat4));
 
     return rawCameraData;
 }
@@ -202,7 +206,7 @@ void HybridRasterRt::initializeGlobal()
                     {
                             .binding = 0,
                             .resourceType = ResourceBindingType::UniformBuffer,
-                            .shaderStages = ShaderStageFlags(ShaderStageFlagBits::VertexBit),
+                            .shaderStages = ShaderStageFlagBits::VertexBit | ShaderStageFlagBits::RaygenBit,
                     },
             },
     });
@@ -337,7 +341,7 @@ void HybridRasterRt::initializeShadows()
     // Create a pipeline layout (array of bind group layouts)
     m_shadowPass.pipelineLayout = m_device.createPipelineLayout({
             .label = "RTShadows",
-            .bindGroupLayouts = { m_gbuffer.opaqueNormalDepthBindGroupLayout, m_gbuffer.shadowBindGroupLayout, m_as.tsASBindGroupLayout },
+            .bindGroupLayouts = { m_gbuffer.opaqueNormalDepthBindGroupLayout, m_gbuffer.shadowBindGroupLayout, m_as.tsASBindGroupLayout, m_global.cameraBindGroupLayout },
             .pushConstantRanges = { m_global.lightPosPushConstant },
     });
 
@@ -615,9 +619,8 @@ void HybridRasterRt::initializeMeshes()
                         },
                 },
                 .renderTargets = {
-                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT },
-                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT },
-                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT },
+                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT }, // Normals
+                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT }, // Colors
                 },
                 .depthStencil = {
                         .format = KDGpu::Format::D32_SFLOAT,
@@ -696,9 +699,8 @@ void HybridRasterRt::initializeMeshes()
                         },
                 },
                 .renderTargets = {
-                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT },
-                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT },
-                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT },
+                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT }, // Normals
+                        { .format = KDGpu::Format::R32G32B32A32_SFLOAT }, // Colors
                 },
                 .depthStencil = {
                         .format = KDGpu::Format::D32_SFLOAT,
@@ -953,7 +955,6 @@ void HybridRasterRt::resize()
 
     m_opaquePass.renderPassOptions = RenderPassCommandRecorderOptions{
         .colorAttachments = {
-                { .view = m_gbuffer.posTextureView, .clearValue = { .float32 = { 0.0f, 0.0f, 0.0f, 0.0f } } },
                 { .view = m_gbuffer.normalTextureView, .clearValue = { .float32 = { 0.0f, 0.0f, 0.0f, 0.0f } } },
                 { .view = m_gbuffer.colorTextureView, .clearValue = { .float32 = { 0.2f, 0.2f, 0.2f, 1.0f } } },
         },
@@ -979,7 +980,7 @@ void HybridRasterRt::resize()
 
     void *cameraData = m_global.cameraDataBuffer.map();
     const std::vector<uint8_t> rawCameraData = updateCameraData(m_window->width(), std::max(m_window->height(), uint32_t(1)));
-    std::memcpy(cameraData, rawCameraData.data(), 2 * sizeof(glm::mat4));
+    std::memcpy(cameraData, rawCameraData.data(), rawCameraData.size());
     m_global.cameraDataBuffer.unmap();
 }
 
@@ -1229,17 +1230,17 @@ void HybridRasterRt::render()
                     },
             });
 
-            // Await GBuffer World Pos filling
+            // Await GBuffer Depth filling (world positions are reconstructed from depth)
             commandRecorder.textureMemoryBarrier(KDGpu::TextureMemoryBarrierOptions{
-                    .srcStages = KDGpu::PipelineStageFlags(KDGpu::PipelineStageFlagBit::ColorAttachmentOutputBit),
-                    .srcMask = KDGpu::AccessFlagBit::ColorAttachmentWriteBit,
+                    .srcStages = KDGpu::PipelineStageFlagBit::EarlyFragmentTestBit | KDGpu::PipelineStageFlagBit::LateFragmentTestBit,
+                    .srcMask = KDGpu::AccessFlagBit::DepthStencilAttachmentWriteBit,
                     .dstStages = KDGpu::PipelineStageFlags(KDGpu::PipelineStageFlagBit::RayTracingShaderBit),
                     .dstMask = KDGpu::AccessFlagBit::ShaderReadBit,
-                    .oldLayout = KDGpu::TextureLayout::ColorAttachmentOptimal,
+                    .oldLayout = KDGpu::TextureLayout::DepthStencilAttachmentOptimal,
                     .newLayout = KDGpu::TextureLayout::ShaderReadOnlyOptimal,
-                    .texture = m_gbuffer.posTexture,
+                    .texture = m_gbuffer.depthTexture,
                     .range = {
-                            .aspectMask = KDGpu::TextureAspectFlagBits::ColorBit,
+                            .aspectMask = KDGpu::TextureAspectFlagBits::DepthBit,
                             .levelCount = 1,
                     },
             });
@@ -1266,6 +1267,7 @@ void HybridRasterRt::render()
             rtPass.setBindGroup(0, m_gbuffer.opaqueNormalDepthBindGroup);
             rtPass.setBindGroup(1, m_gbuffer.shadowBindGroup);
             rtPass.setBindGroup(2, m_as.tsASBindGroup);
+            rtPass.setBindGroup(3, m_global.cameraBindGroup);
 
             // Issue RT Trace call using the SBT table we previously filled
 
@@ -1430,26 +1432,20 @@ void HybridRasterRt::GBuffer::initialize(Device *device)
     opaqueNormalDepthBindGroupLayout = device->createBindGroupLayout(BindGroupLayoutOptions{
             .bindings = {
                     {
-                            // POSITIONS
+                            // NORMALS
                             .binding = 0,
                             .resourceType = ResourceBindingType::CombinedImageSampler,
                             .shaderStages = KDGpu::ShaderStageFlagBits::FragmentBit | KDGpu::ShaderStageFlagBits::RaygenBit,
                     },
                     {
-                            // NORMALS
+                            // COLORS
                             .binding = 1,
                             .resourceType = ResourceBindingType::CombinedImageSampler,
                             .shaderStages = KDGpu::ShaderStageFlagBits::FragmentBit | KDGpu::ShaderStageFlagBits::RaygenBit,
                     },
                     {
-                            // COLORS
-                            .binding = 2,
-                            .resourceType = ResourceBindingType::CombinedImageSampler,
-                            .shaderStages = KDGpu::ShaderStageFlagBits::FragmentBit | KDGpu::ShaderStageFlagBits::RaygenBit,
-                    },
-                    {
                             // DEPTH
-                            .binding = 3,
+                            .binding = 2,
                             .resourceType = ResourceBindingType::CombinedImageSampler,
                             .shaderStages = KDGpu::ShaderStageFlagBits::FragmentBit | KDGpu::ShaderStageFlagBits::RaygenBit,
                     } },
@@ -1511,14 +1507,12 @@ void HybridRasterRt::GBuffer::cleanup()
     depthTextureView = {};
     colorTextureView = {};
     normalTextureView = {};
-    posTextureView = {};
 
     shadowTexture = {};
     fragmentHeadsPointer = {};
     depthTexture = {};
     colorTexture = {};
     normalTexture = {};
-    posTexture = {};
 
     fragmentLinkedListBuffer = {};
 
@@ -1528,15 +1522,6 @@ void HybridRasterRt::GBuffer::cleanup()
 void HybridRasterRt::GBuffer::resize(Device *device, Extent2D extent)
 {
     // Recreate Textures
-    posTexture = device->createTexture(KDGpu::TextureOptions{
-            .label = "posTexture",
-            .type = KDGpu::TextureType::TextureType2D,
-            .format = KDGpu::Format::R32G32B32A32_SFLOAT,
-            .extent = { std::max(extent.width, uint32_t(1)), std::max(extent.height, uint32_t(1)), 1 },
-            .mipLevels = 1,
-            .usage = KDGpu::TextureUsageFlagBits::ColorAttachmentBit | KDGpu::TextureUsageFlagBits::SampledBit,
-            .memoryUsage = KDGpu::MemoryUsage::GpuOnly,
-    });
     normalTexture = device->createTexture(KDGpu::TextureOptions{
             .label = "normalTexture",
             .type = KDGpu::TextureType::TextureType2D,
@@ -1587,13 +1572,6 @@ void HybridRasterRt::GBuffer::resize(Device *device, Extent2D extent)
     shadowTextureLayout = KDGpu::TextureLayout::Undefined;
 
     // Recreate Texture Views
-    posTextureView = posTexture.createView(KDGpu::TextureViewOptions{
-            .label = "posTextureView",
-            .range = {
-                    .aspectMask = KDGpu::TextureAspectFlagBits::ColorBit,
-                    .levelCount = 1,
-            },
-    });
     normalTextureView = normalTexture.createView(KDGpu::TextureViewOptions{
             .label = "normalTextureView",
             .range = {
@@ -1656,7 +1634,7 @@ void HybridRasterRt::GBuffer::resize(Device *device, Extent2D extent)
             .binding = 0,
             .resource =
                     KDGpu::TextureViewSamplerBinding{
-                            .textureView = posTextureView,
+                            .textureView = normalTextureView,
                             .sampler = sampler,
                     },
     });
@@ -1664,20 +1642,12 @@ void HybridRasterRt::GBuffer::resize(Device *device, Extent2D extent)
             .binding = 1,
             .resource =
                     KDGpu::TextureViewSamplerBinding{
-                            .textureView = normalTextureView,
-                            .sampler = sampler,
-                    },
-    });
-    opaqueNormalDepthBindGroup.update(KDGpu::BindGroupEntry{
-            .binding = 2,
-            .resource =
-                    KDGpu::TextureViewSamplerBinding{
                             .textureView = colorTextureView,
                             .sampler = sampler,
                     },
     });
     opaqueNormalDepthBindGroup.update(KDGpu::BindGroupEntry{
-            .binding = 3,
+            .binding = 2,
             .resource =
                     KDGpu::TextureViewSamplerBinding{
                             .textureView = depthTextureView,

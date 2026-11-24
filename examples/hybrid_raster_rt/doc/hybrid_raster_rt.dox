@@ -18,9 +18,9 @@
 
 This advanced example shows hybrid rendering that leverages both rasterization (for primary visibility and alpha blending) and ray tracing (for shadows).
 - The scene contains opaque objects, alpha-blended spheres, and a ground plane.
-- Rasterization fills a G-buffer with world positions, normals, and colors.
+- Rasterization fills a G-buffer with depth, normals, and colors.
 - An OIT (order-independent transparency) fragment linked list handles alpha blending.
-- Ray tracing then shoots shadow rays from G-buffer positions to determine lighting.
+- Ray tracing then shoots shadow rays from world positions reconstructed from the G-buffer depth to determine lighting.
 .
 <br/>
 This architecture represents modern game rendering where rasterization handles base rendering and ray tracing adds realistic lighting and shadows.
@@ -57,9 +57,9 @@ The scene is composed of:
 1. <b>Compute Animation</b>: The sphere's positions and velocities are updated using a compute shader.
 2. <b>GBuffer Z-Fill</b>: A depth-only pre-pass is performed for opaque meshes.
 3. <b>GBuffer OIT Fill</b>: For alpha-blended meshes, we use a fragment linked list to store color and depth information.
-4. <b>GBuffer Opaque Fill</b>: Record WorldPosition, WorldNormals, and Color for the opaque meshes.
+4. <b>GBuffer Opaque Fill</b>: Record WorldNormals and Color for the opaque meshes.
 5. <b>Acceleration Structure Rebuild</b>: AccelerationStructures are updated or rebuilt based on the new sphere positions.
-6. <b>Ray Tracing Shadows</b>: For each world position recorded in the GBuffer, we compute a ray to the light source. Any intersection means the point is in shadow.
+6. <b>Ray Tracing Shadows</b>: For each world position reconstructed from the GBuffer depth, we compute a ray to the light source. Any intersection means the point is in shadow.
 7. <b>Compositing</b>:
     - Final color for opaque areas is retrieved from the GBuffer.
     - Alpha fragments are sorted by depth and blended against the opaque background.
@@ -123,9 +123,9 @@ Dynamic BLAS are rebuilt every frame; the static plane BLAS is only built once:
 
 \subsection hybrid_raster_rt_shadow_pass Shadow Ray Tracing Pass
 
-For each pixel, the ray generation shader reads the G-Buffer world position and fires a shadow ray towards the light.
+For each pixel, the ray generation shader reconstructs the world position from the G-Buffer depth and fires a shadow ray towards the light.
 
-The pipeline waits for both the TLAS rebuild and the G-Buffer opaque fill before issuing the trace:
+The pipeline waits for both the TLAS rebuild and the G-Buffer depth fill before issuing the trace:
 
 \snippet hybrid_raster_rt/hybrid_raster_rt.cpp ShadowRTPass
 
@@ -135,8 +135,9 @@ All shadow shaders are under `assets/shaders/examples/hybrid_raster_rt/`.
 
 \subsection hybrid_raster_rt_shader_rgen Ray Generation — shadow.rgen
 
-For each launched pixel the shader samples the G-Buffer world position.
-If the position is valid (non-zero), it fires a shadow ray toward the light source.
+For each launched pixel the shader reads the G-Buffer depth and reconstructs the world position using the camera's inverse view projection matrix.
+There is no need for a dedicated world position render target.
+If geometry was rasterized at that pixel (depth less than the 1.0 clear value), it fires a shadow ray toward the light source.
 The `tMin` is set to the maximum possible sphere diameter (4.0) to avoid self-intersection against the sphere the world position lies on.
 The result is the accumulated `hitCounter` value written to the shadow image:
 
