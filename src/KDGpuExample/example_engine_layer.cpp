@@ -204,6 +204,11 @@ void ExampleEngineLayer::clearImGuiOverlayDrawFunctions()
     m_imGuiOverlayDrawFunctions.clear();
 }
 
+AdapterAndDevice ExampleEngineLayer::createDevice()
+{
+    return m_instance.createDefaultDevice(m_surface);
+}
+
 void ExampleEngineLayer::onAttached()
 {
     m_window = std::make_unique<KDGpuKDGui::View>();
@@ -220,9 +225,9 @@ void ExampleEngineLayer::onAttached()
     m_surface = m_window->createSurface(m_instance);
 
     // Create a device and a queue to use
-    auto defaultDevice = m_instance.createDefaultDevice(m_surface);
-    m_adapter = defaultDevice.adapter;
-    m_device = std::move(defaultDevice.device);
+    auto adapterAndDevice = createDevice();
+    m_adapter = adapterAndDevice.adapter;
+    m_device = std::move(adapterAndDevice.device);
     m_queue = m_device.queues()[0];
 
     const AdapterSwapchainProperties swapchainProperties = m_device.adapter()->swapchainProperties(m_surface);
@@ -265,7 +270,7 @@ void ExampleEngineLayer::onAttached()
         Format::D32_SFLOAT,
     };
     for (const auto &depthFormat : preferredDepthFormat) {
-        const FormatProperties formatProperties = defaultDevice.adapter->formatProperties(depthFormat);
+        const FormatProperties formatProperties = m_adapter->formatProperties(depthFormat);
         if (formatProperties.optimalTilingFeatures & FormatFeatureFlagBit::DepthStencilAttachmentBit) {
             m_depthFormat = depthFormat;
             break;

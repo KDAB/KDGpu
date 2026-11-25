@@ -91,6 +91,20 @@ protected:
     void update() override;
     void event(KDFoundation::EventReceiver *target, KDFoundation::Event *ev) override;
 
+    /**
+     * Creates the Adapter and Device used by the layer. Called from onAttached() once
+     * m_instance and m_surface have been created.
+     *
+     * The default implementation calls Instance::createDefaultDevice(m_surface). Override it
+     * to customize device creation, e.g. to request additional queues such as dedicated
+     * compute or transfer queues.
+     *
+     * The first queue of the returned device (Device::queues()[0]) becomes m_queue. It is
+     * used for rendering and presentation and must therefore support graphics operations
+     * and presentation to m_surface.
+     */
+    virtual KDGpu::AdapterAndDevice createDevice();
+
     virtual void recreateSwapChain();
     void recreateDepthTexture();
     void recreateSampleDependentResources();
