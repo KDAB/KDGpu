@@ -3550,6 +3550,9 @@ const std::vector<SubpassDependenciesDescriptions> defaultImplicitSubpassDepende
     //   are correctly ordered to prevent a Write on Write Hazard
     // 2) Make writes (clear, fragment outputs) -> visible to reads in fragment shader
     //   (for input attachments / depth / color reads)
+    // The attachment writes of previous render passes (e.g. the depth buffer shared by several frames
+    // in flight) must also be made available before the layout transition overwrites them, hence the
+    // write accesses in the srcAccessMask.
     {
             .srcSubpass = ExternalSubpass,
             .dstSubpass = 0,
@@ -3560,7 +3563,8 @@ const std::vector<SubpassDependenciesDescriptions> defaultImplicitSubpassDepende
                              PipelineStageFlagBit::EarlyFragmentTestBit |
                              PipelineStageFlagBit::LateFragmentTestBit |
                              PipelineStageFlagBit::FragmentShaderBit),
-            .srcAccessMask = AccessFlagBit::None,
+            .srcAccessMask = (AccessFlagBit::ColorAttachmentWriteBit |
+                              AccessFlagBit::DepthStencilAttachmentWriteBit),
             .dstAccessMask = (AccessFlagBit::ColorAttachmentWriteBit |
                               AccessFlagBit::DepthStencilAttachmentWriteBit |
                               AccessFlagBit::InputAttachmentReadBit |
