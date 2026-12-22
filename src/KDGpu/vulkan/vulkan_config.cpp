@@ -134,7 +134,9 @@ std::vector<const char *> getDefaultRequestedDeviceExtensions()
         VK_KHR_SYNCHRONIZATION_2_EXTENSION_NAME,
 #endif
 #if defined(KDGPU_PLATFORM_MACOS)
-        VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME,
+        // The extension was removed from generated Vulkan headers in 1.4.370,
+        // but portability implementations may still expose and require it..
+        "VK_KHR_portability_subset",
 #endif
 #if VK_KHR_shader_non_semantic_info
         VK_KHR_SHADER_NON_SEMANTIC_INFO_EXTENSION_NAME,
